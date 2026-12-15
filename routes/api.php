@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\DepartmentController;
 use App\Http\Controllers\Api\ClinicSettingController;
@@ -62,6 +63,14 @@ Route::post("/auth/activate-patient", [
     AuthController::class,
     "activatePatient",
 ])->middleware("throttle:5,1");
+Route::post("/auth/forgot-password", [
+    PasswordResetController::class,
+    "sendCode",
+])->middleware("throttle:3,1");
+Route::post("/auth/reset-password", [
+    PasswordResetController::class,
+    "reset",
+])->middleware("throttle:10,1");
 
 // Protected routes (require authentication)
 Route::middleware(["auth:sanctum", "active"])->group(function () use (

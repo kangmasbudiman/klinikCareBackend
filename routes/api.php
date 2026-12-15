@@ -305,6 +305,14 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
             PatientAccountController::class,
             "store",
         ]);
+        Route::post("/patients/{patient}/account/reset-password", [
+            PatientAccountController::class,
+            "resetPassword",
+        ]);
+        Route::patch("/patients/{patient}/account/status", [
+            PatientAccountController::class,
+            "updateStatus",
+        ]);
     });
     Route::apiResource("/patients", PatientController::class)
         ->only(["index", "show"])

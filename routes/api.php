@@ -23,6 +23,8 @@ use App\Http\Controllers\Api\StockMovementController;
 use App\Http\Controllers\Api\DoctorScheduleController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\MedicalLetterController;
+use App\Http\Controllers\Api\MeController;
+use App\Http\Controllers\Api\PatientAccountController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -30,396 +32,618 @@ use Illuminate\Support\Facades\Route;
 | API Routes
 |--------------------------------------------------------------------------
 |
-| Here is where you can register API routes for your application. These
-| routes are loaded by the RouteServiceProvider and all of them will
-| be assigned to the "api" middleware group. Make something great!
+| Access control is role based (users.role) via the "role:" middleware.
+| super_admin passes every "role:" check automatically.
+|
+| Role groups below mirror the web sidebar (src/config/navigation.ts):
+|   ADMIN    admin klinik
+|   STAFF    every role except pasien
+|   CLINICAL admin, dokter, perawat
+|   DOCTOR   admin, dokter
+|   PHARMACY admin, apoteker
+|   CASHIER  admin, kasir
+|   REPORTS  admin, apoteker
 |
 */
 
+$ADMIN = "role:admin_klinik";
+$STAFF = "role:admin_klinik,dokter,perawat,kasir,apoteker";
+$CLINICAL = "role:admin_klinik,dokter,perawat";
+$DOCTOR = "role:admin_klinik,dokter";
+$PHARMACY = "role:admin_klinik,apoteker";
+$CASHIER = "role:admin_klinik,kasir";
+$REPORTS = "role:admin_klinik,apoteker";
+
 // Public routes
-Route::post("/auth/login", [AuthController::class, "login"]);
+Route::post("/auth/login", [AuthController::class, "login"])->middleware(
+    "throttle:10,1",
+);
+Route::post("/auth/activate-patient", [
+    AuthController::class,
+    "activatePatient",
+])->middleware("throttle:5,1");
 
 // Protected routes (require authentication)
-Route::middleware("auth:sanctum")->group(function () {
-    // Auth routes
+Route::middleware(["auth:sanctum", "active"])->group(function () use (
+    $ADMIN,
+    $STAFF,
+    $CLINICAL,
+    $DOCTOR,
+    $PHARMACY,
+    $CASHIER,
+    $REPORTS,
+) {
+    // =====================
+    // ANY AUTHENTICATED USER (incl. pasien / mobile app)
+    // =====================
     Route::post("/auth/logout", [AuthController::class, "logout"]);
     Route::get("/auth/me", [AuthController::class, "me"]);
     Route::put("/auth/profile", [AuthController::class, "updateProfile"]);
     Route::put("/auth/password", [AuthController::class, "updatePassword"]);
 
-    // User management routes
-    Route::get("/users/stats", [UserController::class, "stats"]);
+    Route::get("/departments/active", [DepartmentController::class, "active"]);
+    Route::get("/clinic-settings", [ClinicSettingController::class, "show"]);
+
+    // =====================
+    // PATIENT SELF-SERVICE (mobile app), scoped to own patient record
+    // =====================
+    Route::prefix("me")
+        ->middleware("role:pasien")
+        ->group(function () {
+            Route::get("/patient", [MeController::class, "patient"]);
+            Route::get("/medical-history", [
+                MeController::class,
+                "medicalHistory",
+            ]);
+            Route::get("/queues", [MeController::class, "queues"]);
+            Route::post("/queues", [
+                MeController::class,
+                "takeQueue",
+            ])->middleware("throttle:10,1");
+            Route::get("/queues/{queue}", [MeController::class, "queue"]);
+        });
+
+    // =====================
+    // USERS, ROLES, PERMISSIONS
+    // =====================
     Route::get("/users/doctors", [
         UserController::class,
         "getDoctorsByDepartment",
-    ]);
-    Route::patch("/users/{user}/toggle-status", [
-        UserController::class,
-        "toggleStatus",
-    ]);
-    Route::get("/users/{user}/departments", [
-        UserController::class,
-        "getDepartments",
-    ]);
-    Route::post("/users/{user}/departments", [
-        UserController::class,
-        "assignDepartments",
-    ]);
-    Route::apiResource("/users", UserController::class);
+    ])->middleware($STAFF);
+
+    Route::middleware($ADMIN)->group(function () {
+        Route::get("/users/stats", [UserController::class, "stats"]);
+        Route::patch("/users/{user}/toggle-status", [
+            UserController::class,
+            "toggleStatus",
+        ]);
+        Route::get("/users/{user}/departments", [
+            UserController::class,
+            "getDepartments",
+        ]);
+        Route::post("/users/{user}/departments", [
+            UserController::class,
+            "assignDepartments",
+        ]);
+        Route::apiResource("/users", UserController::class);
+
+        // Role routes
+        Route::get("/roles/stats", [RoleController::class, "stats"]);
+        Route::get("/roles/active", [RoleController::class, "active"]);
+        Route::get("/roles/permissions-matrix", [
+            RoleController::class,
+            "permissionsMatrix",
+        ]);
+        Route::patch("/roles/{role}/toggle-status", [
+            RoleController::class,
+            "toggleStatus",
+        ]);
+        Route::put("/roles/{role}/permissions", [
+            RoleController::class,
+            "updatePermissions",
+        ]);
+        Route::apiResource("/roles", RoleController::class);
+
+        // Permission routes
+        Route::get("/permissions/stats", [
+            PermissionController::class,
+            "stats",
+        ]);
+        Route::get("/permissions/grouped", [
+            PermissionController::class,
+            "grouped",
+        ]);
+        Route::get("/permissions/modules", [
+            PermissionController::class,
+            "modules",
+        ]);
+        Route::post("/permissions/bulk-create", [
+            PermissionController::class,
+            "bulkCreate",
+        ]);
+        Route::apiResource("/permissions", PermissionController::class);
+    });
+
+    // =====================
+    // MASTER DATA (read: staff, write: admin)
+    // =====================
 
     // Department routes
-    Route::get("/departments/stats", [DepartmentController::class, "stats"]);
-    Route::get("/departments/active", [DepartmentController::class, "active"]);
-    Route::get("/departments/colors", [DepartmentController::class, "colors"]);
-    Route::get("/departments/icons", [DepartmentController::class, "icons"]);
+    Route::middleware($STAFF)->group(function () {
+        Route::get("/departments/stats", [
+            DepartmentController::class,
+            "stats",
+        ]);
+        Route::get("/departments/colors", [
+            DepartmentController::class,
+            "colors",
+        ]);
+        Route::get("/departments/icons", [
+            DepartmentController::class,
+            "icons",
+        ]);
+    });
     Route::patch("/departments/{department}/toggle-status", [
         DepartmentController::class,
         "toggleStatus",
-    ]);
-    Route::apiResource("/departments", DepartmentController::class);
+    ])->middleware($ADMIN);
+    Route::apiResource("/departments", DepartmentController::class)
+        ->only(["index", "show"])
+        ->middleware($STAFF);
+    Route::apiResource("/departments", DepartmentController::class)
+        ->except(["index", "show"])
+        ->middleware($ADMIN);
 
     // Service routes
-    Route::get("/services/stats", [ServiceController::class, "stats"]);
-    Route::get("/services/active", [ServiceController::class, "active"]);
-    Route::get("/services/categories", [
-        ServiceController::class,
-        "categories",
-    ]);
-    Route::get("/services/colors", [ServiceController::class, "colors"]);
-    Route::get("/services/icons", [ServiceController::class, "icons"]);
+    Route::middleware($STAFF)->group(function () {
+        Route::get("/services/stats", [ServiceController::class, "stats"]);
+        Route::get("/services/active", [ServiceController::class, "active"]);
+        Route::get("/services/categories", [
+            ServiceController::class,
+            "categories",
+        ]);
+        Route::get("/services/colors", [ServiceController::class, "colors"]);
+        Route::get("/services/icons", [ServiceController::class, "icons"]);
+    });
     Route::patch("/services/{service}/toggle-status", [
         ServiceController::class,
         "toggleStatus",
-    ]);
-    Route::apiResource("/services", ServiceController::class);
+    ])->middleware($ADMIN);
+    Route::apiResource("/services", ServiceController::class)
+        ->only(["index", "show"])
+        ->middleware($STAFF);
+    Route::apiResource("/services", ServiceController::class)
+        ->except(["index", "show"])
+        ->middleware($ADMIN);
 
     // ICD Code routes
-    Route::get("/icd-codes/stats", [IcdCodeController::class, "stats"]);
-    Route::get("/icd-codes/search", [IcdCodeController::class, "search"]);
-    Route::get("/icd-codes/types", [IcdCodeController::class, "types"]);
-    Route::get("/icd-codes/chapters", [IcdCodeController::class, "chapters"]);
-    Route::post("/icd-codes/import", [IcdCodeController::class, "import"]);
-    Route::patch("/icd-codes/{icdCode}/toggle-status", [
-        IcdCodeController::class,
-        "toggleStatus",
-    ]);
-    Route::apiResource("/icd-codes", IcdCodeController::class);
+    Route::middleware($STAFF)->group(function () {
+        Route::get("/icd-codes/stats", [IcdCodeController::class, "stats"]);
+        Route::get("/icd-codes/search", [IcdCodeController::class, "search"]);
+        Route::get("/icd-codes/types", [IcdCodeController::class, "types"]);
+        Route::get("/icd-codes/chapters", [
+            IcdCodeController::class,
+            "chapters",
+        ]);
+    });
+    Route::middleware($ADMIN)->group(function () {
+        Route::post("/icd-codes/import", [IcdCodeController::class, "import"]);
+        Route::patch("/icd-codes/{icdCode}/toggle-status", [
+            IcdCodeController::class,
+            "toggleStatus",
+        ]);
+    });
+    Route::apiResource("/icd-codes", IcdCodeController::class)
+        ->only(["index", "show"])
+        ->middleware($STAFF);
+    Route::apiResource("/icd-codes", IcdCodeController::class)
+        ->except(["index", "show"])
+        ->middleware($ADMIN);
 
-    // Clinic Settings routes
-    Route::get("/clinic-settings", [ClinicSettingController::class, "show"]);
-    Route::put("/clinic-settings", [ClinicSettingController::class, "update"]);
-    Route::post("/clinic-settings/logo", [
-        ClinicSettingController::class,
-        "uploadLogo",
-    ]);
-    Route::post("/clinic-settings/favicon", [
-        ClinicSettingController::class,
-        "uploadFavicon",
-    ]);
-    Route::get("/clinic-settings/timezones", [
-        ClinicSettingController::class,
-        "timezones",
-    ]);
+    // Clinic Settings routes (read is above, for everyone)
+    Route::middleware($ADMIN)->group(function () {
+        Route::put("/clinic-settings", [
+            ClinicSettingController::class,
+            "update",
+        ]);
+        Route::post("/clinic-settings/logo", [
+            ClinicSettingController::class,
+            "uploadLogo",
+        ]);
+        Route::post("/clinic-settings/favicon", [
+            ClinicSettingController::class,
+            "uploadFavicon",
+        ]);
+        Route::get("/clinic-settings/timezones", [
+            ClinicSettingController::class,
+            "timezones",
+        ]);
+    });
 
-    // Role routes
-    Route::get("/roles/stats", [RoleController::class, "stats"]);
-    Route::get("/roles/active", [RoleController::class, "active"]);
-    Route::get("/roles/permissions-matrix", [
-        RoleController::class,
-        "permissionsMatrix",
-    ]);
-    Route::patch("/roles/{role}/toggle-status", [
-        RoleController::class,
-        "toggleStatus",
-    ]);
-    Route::put("/roles/{role}/permissions", [
-        RoleController::class,
-        "updatePermissions",
-    ]);
-    Route::apiResource("/roles", RoleController::class);
+    // =====================
+    // PATIENTS
+    // =====================
+    Route::middleware($STAFF)->group(function () {
+        Route::get("/patients/stats", [PatientController::class, "stats"]);
+        Route::get("/patients/search", [PatientController::class, "search"]);
+        Route::get("/patients/options", [
+            PatientController::class,
+            "options",
+        ]);
+        Route::get("/patients/{patient}/visits", [
+            PatientController::class,
+            "visits",
+        ]);
+        Route::get("/patients/{patient}/medical-history", [
+            MedicalRecordController::class,
+            "patientHistory",
+        ]);
+    });
+    Route::middleware($CLINICAL)->group(function () {
+        Route::post("/patients/generate-mrn", [
+            PatientController::class,
+            "generateMrn",
+        ]);
+        Route::patch("/patients/{patient}/toggle-status", [
+            PatientController::class,
+            "toggleStatus",
+        ]);
+        Route::get("/patients/{patient}/account", [
+            PatientAccountController::class,
+            "show",
+        ]);
+        Route::post("/patients/{patient}/account", [
+            PatientAccountController::class,
+            "store",
+        ]);
+    });
+    Route::apiResource("/patients", PatientController::class)
+        ->only(["index", "show"])
+        ->middleware($STAFF);
+    Route::apiResource("/patients", PatientController::class)
+        ->only(["store", "update"])
+        ->middleware($CLINICAL);
+    Route::apiResource("/patients", PatientController::class)
+        ->only(["destroy"])
+        ->middleware($ADMIN);
 
-    // Permission routes
-    Route::get("/permissions/stats", [PermissionController::class, "stats"]);
-    Route::get("/permissions/grouped", [
-        PermissionController::class,
-        "grouped",
-    ]);
-    Route::get("/permissions/modules", [
-        PermissionController::class,
-        "modules",
-    ]);
-    Route::post("/permissions/bulk-create", [
-        PermissionController::class,
-        "bulkCreate",
-    ]);
-    Route::apiResource("/permissions", PermissionController::class);
-
-    // Patient routes
-    Route::get("/patients/stats", [PatientController::class, "stats"]);
-    Route::get("/patients/search", [PatientController::class, "search"]);
-    Route::get("/patients/options", [PatientController::class, "options"]);
-    Route::post("/patients/generate-mrn", [
-        PatientController::class,
-        "generateMrn",
-    ]);
-    Route::patch("/patients/{patient}/toggle-status", [
-        PatientController::class,
-        "toggleStatus",
-    ]);
-    Route::get("/patients/{patient}/visits", [
-        PatientController::class,
-        "visits",
-    ]);
-    Route::apiResource("/patients", PatientController::class);
-
-    // Queue routes
-    Route::get("/queues/stats", [QueueController::class, "stats"]);
-    Route::get("/queues/today", [QueueController::class, "today"]);
-    Route::get("/queues/display", [QueueController::class, "display"]);
-    Route::get("/queues/current/{department}", [
-        QueueController::class,
-        "current",
-    ]);
-    Route::post("/queues/take", [QueueController::class, "take"]);
-    Route::patch("/queues/{queue}/call", [QueueController::class, "call"]);
-    Route::patch("/queues/{queue}/start", [QueueController::class, "start"]);
-    Route::patch("/queues/{queue}/complete", [
-        QueueController::class,
-        "complete",
-    ]);
-    Route::patch("/queues/{queue}/skip", [QueueController::class, "skip"]);
-    Route::patch("/queues/{queue}/cancel", [QueueController::class, "cancel"]);
-    Route::patch("/queues/{queue}/assign-patient", [
-        QueueController::class,
-        "assignPatient",
-    ]);
-    Route::post("/queues/reset", [QueueController::class, "reset"]);
-    Route::apiResource("/queues", QueueController::class)->only([
-        "index",
-        "show",
-    ]);
+    // =====================
+    // QUEUES
+    // =====================
+    Route::middleware($STAFF)->group(function () {
+        Route::get("/queues/stats", [QueueController::class, "stats"]);
+        Route::get("/queues/today", [QueueController::class, "today"]);
+        Route::get("/queues/display", [QueueController::class, "display"]);
+        Route::get("/queues/current/{department}", [
+            QueueController::class,
+            "current",
+        ]);
+    });
+    Route::middleware($CLINICAL)->group(function () {
+        Route::post("/queues/take", [QueueController::class, "take"]);
+        Route::patch("/queues/{queue}/call", [QueueController::class, "call"]);
+        Route::patch("/queues/{queue}/start", [
+            QueueController::class,
+            "start",
+        ]);
+        Route::patch("/queues/{queue}/complete", [
+            QueueController::class,
+            "complete",
+        ]);
+        Route::patch("/queues/{queue}/skip", [QueueController::class, "skip"]);
+        Route::patch("/queues/{queue}/cancel", [
+            QueueController::class,
+            "cancel",
+        ]);
+        Route::patch("/queues/{queue}/assign-patient", [
+            QueueController::class,
+            "assignPatient",
+        ]);
+    });
+    Route::post("/queues/reset", [QueueController::class, "reset"])->middleware(
+        $ADMIN,
+    );
+    Route::apiResource("/queues", QueueController::class)
+        ->only(["index", "show"])
+        ->middleware($STAFF);
 
     // Queue Settings routes
-    Route::get("/queue-settings", [QueueSettingController::class, "index"]);
+    Route::get("/queue-settings", [
+        QueueSettingController::class,
+        "index",
+    ])->middleware($STAFF);
     Route::put("/queue-settings/{department}", [
         QueueSettingController::class,
         "update",
-    ]);
+    ])->middleware($ADMIN);
 
-    // Medical Record routes
-    Route::get("/medical-records/stats", [
-        MedicalRecordController::class,
-        "stats",
-    ]);
-    Route::get("/medical-records/pending", [
-        MedicalRecordController::class,
-        "pending",
-    ]);
-    Route::get("/medical-records/completed", [
-        MedicalRecordController::class,
-        "completed",
-    ]);
-    Route::patch("/medical-records/{medicalRecord}/complete", [
-        MedicalRecordController::class,
-        "complete",
-    ]);
-    Route::post("/medical-records/{medicalRecord}/prescription", [
-        MedicalRecordController::class,
-        "addPrescription",
-    ]);
-    Route::get("/patients/{patient}/medical-history", [
-        MedicalRecordController::class,
-        "patientHistory",
-    ]);
-    Route::apiResource("/medical-records", MedicalRecordController::class);
+    // =====================
+    // MEDICAL RECORDS & PRESCRIPTIONS
+    // =====================
+    Route::middleware($STAFF)->group(function () {
+        Route::get("/medical-records/stats", [
+            MedicalRecordController::class,
+            "stats",
+        ]);
+        Route::get("/medical-records/pending", [
+            MedicalRecordController::class,
+            "pending",
+        ]);
+        Route::get("/medical-records/completed", [
+            MedicalRecordController::class,
+            "completed",
+        ]);
+    });
+    Route::middleware($DOCTOR)->group(function () {
+        Route::patch("/medical-records/{medicalRecord}/complete", [
+            MedicalRecordController::class,
+            "complete",
+        ]);
+        Route::post("/medical-records/{medicalRecord}/prescription", [
+            MedicalRecordController::class,
+            "addPrescription",
+        ]);
+    });
+    Route::apiResource("/medical-records", MedicalRecordController::class)
+        ->only(["index", "show"])
+        ->middleware($STAFF);
+    Route::apiResource("/medical-records", MedicalRecordController::class)
+        ->only(["store", "update"])
+        ->middleware($CLINICAL);
+    Route::apiResource("/medical-records", MedicalRecordController::class)
+        ->only(["destroy"])
+        ->middleware($ADMIN);
 
     // Prescription routes
     Route::patch("/prescriptions/{prescription}/status", [
         PrescriptionController::class,
         "updateStatus",
-    ]);
-    Route::apiResource("/prescriptions", PrescriptionController::class);
+    ])->middleware($PHARMACY);
+    Route::apiResource("/prescriptions", PrescriptionController::class)
+        ->only(["index", "show"])
+        ->middleware($STAFF);
+    Route::apiResource("/prescriptions", PrescriptionController::class)
+        ->only(["store", "update"])
+        ->middleware($DOCTOR);
+    Route::apiResource("/prescriptions", PrescriptionController::class)
+        ->only(["destroy"])
+        ->middleware($ADMIN);
 
-    // Invoice routes
-    Route::get("/invoices/stats", [InvoiceController::class, "stats"]);
-    Route::get("/invoices/unpaid", [InvoiceController::class, "unpaid"]);
-    Route::patch("/invoices/{invoice}/pay", [InvoiceController::class, "pay"]);
-    Route::get("/invoices/{invoice}/print", [
-        InvoiceController::class,
-        "print",
-    ]);
-    Route::apiResource("/invoices", InvoiceController::class);
+    // =====================
+    // BILLING
+    // =====================
+    Route::middleware($CASHIER)->group(function () {
+        Route::get("/invoices/stats", [InvoiceController::class, "stats"]);
+        Route::get("/invoices/unpaid", [InvoiceController::class, "unpaid"]);
+        Route::patch("/invoices/{invoice}/pay", [
+            InvoiceController::class,
+            "pay",
+        ]);
+        Route::get("/invoices/{invoice}/print", [
+            InvoiceController::class,
+            "print",
+        ]);
+    });
+    Route::apiResource("/invoices", InvoiceController::class)
+        ->except(["destroy"])
+        ->middleware($CASHIER);
+    Route::apiResource("/invoices", InvoiceController::class)
+        ->only(["destroy"])
+        ->middleware($ADMIN);
 
     // =====================
     // PHARMACY MODULE
     // =====================
 
-    // Supplier routes
-    Route::get("/suppliers/stats", [SupplierController::class, "stats"]);
-    Route::get("/suppliers/active", [SupplierController::class, "active"]);
-    Route::patch("/suppliers/{supplier}/toggle-status", [
-        SupplierController::class,
-        "toggleStatus",
-    ]);
-    Route::apiResource("/suppliers", SupplierController::class);
+    // Medicines: read for all staff (prescribing, dashboard), write for pharmacy
+    Route::middleware($STAFF)->group(function () {
+        Route::get("/medicines/stats", [MedicineController::class, "stats"]);
+        Route::get("/medicines/active", [
+            MedicineController::class,
+            "active",
+        ]);
+        Route::get("/medicines/low-stock", [
+            MedicineController::class,
+            "lowStock",
+        ]);
+        Route::get("/medicines/expiring", [
+            MedicineController::class,
+            "expiring",
+        ]);
+        Route::get("/medicines/units", [MedicineController::class, "units"]);
+    });
+    Route::apiResource("/medicines", MedicineController::class)
+        ->only(["index", "show"])
+        ->middleware($STAFF);
 
-    // Medicine Category routes
-    Route::apiResource(
-        "/medicine-categories",
-        MedicineCategoryController::class,
-    );
+    Route::middleware($PHARMACY)->group(function () {
+        Route::post("/medicines/calculate-price", [
+            MedicineController::class,
+            "calculatePrice",
+        ]);
+        Route::patch("/medicines/{medicine}/toggle-status", [
+            MedicineController::class,
+            "toggleStatus",
+        ]);
+        Route::get("/medicines/{medicine}/stock-card", [
+            MedicineController::class,
+            "stockCard",
+        ]);
+        Route::get("/medicines/{medicine}/batches", [
+            MedicineController::class,
+            "batches",
+        ]);
+        Route::apiResource("/medicines", MedicineController::class)->except([
+            "index",
+            "show",
+        ]);
 
-    // Medicine routes
-    Route::get("/medicines/stats", [MedicineController::class, "stats"]);
-    Route::get("/medicines/active", [MedicineController::class, "active"]);
-    Route::get("/medicines/low-stock", [MedicineController::class, "lowStock"]);
-    Route::get("/medicines/expiring", [MedicineController::class, "expiring"]);
-    Route::get("/medicines/units", [MedicineController::class, "units"]);
-    Route::post("/medicines/calculate-price", [
-        MedicineController::class,
-        "calculatePrice",
-    ]);
-    Route::patch("/medicines/{medicine}/toggle-status", [
-        MedicineController::class,
-        "toggleStatus",
-    ]);
-    Route::get("/medicines/{medicine}/stock-card", [
-        MedicineController::class,
-        "stockCard",
-    ]);
-    Route::get("/medicines/{medicine}/batches", [
-        MedicineController::class,
-        "batches",
-    ]);
-    Route::apiResource("/medicines", MedicineController::class);
+        // Supplier routes
+        Route::get("/suppliers/stats", [SupplierController::class, "stats"]);
+        Route::get("/suppliers/active", [
+            SupplierController::class,
+            "active",
+        ]);
+        Route::patch("/suppliers/{supplier}/toggle-status", [
+            SupplierController::class,
+            "toggleStatus",
+        ]);
+        Route::apiResource("/suppliers", SupplierController::class);
 
-    // Purchase Order routes
-    Route::get("/purchase-orders/stats", [
-        PurchaseOrderController::class,
-        "stats",
-    ]);
-    Route::get("/purchase-orders/pending-approval", [
-        PurchaseOrderController::class,
-        "pendingApproval",
-    ]);
-    Route::get("/purchase-orders/needs-receiving", [
-        PurchaseOrderController::class,
-        "needsReceiving",
-    ]);
-    Route::patch("/purchase-orders/{purchaseOrder}/submit", [
-        PurchaseOrderController::class,
-        "submitForApproval",
-    ]);
-    Route::patch("/purchase-orders/{purchaseOrder}/approve", [
-        PurchaseOrderController::class,
-        "approve",
-    ]);
-    Route::patch("/purchase-orders/{purchaseOrder}/reject", [
-        PurchaseOrderController::class,
-        "reject",
-    ]);
-    Route::patch("/purchase-orders/{purchaseOrder}/mark-ordered", [
-        PurchaseOrderController::class,
-        "markAsOrdered",
-    ]);
-    Route::patch("/purchase-orders/{purchaseOrder}/cancel", [
-        PurchaseOrderController::class,
-        "cancel",
-    ]);
-    Route::apiResource("/purchase-orders", PurchaseOrderController::class);
+        // Medicine Category routes
+        Route::apiResource(
+            "/medicine-categories",
+            MedicineCategoryController::class,
+        );
 
-    // Goods Receipt routes
-    Route::get("/goods-receipts/stats", [
-        GoodsReceiptController::class,
-        "stats",
-    ]);
-    Route::get("/goods-receipts/from-po/{purchaseOrder}", [
-        GoodsReceiptController::class,
-        "createFromPo",
-    ]);
-    Route::patch("/goods-receipts/{goodsReceipt}/complete", [
-        GoodsReceiptController::class,
-        "complete",
-    ]);
-    Route::patch("/goods-receipts/{goodsReceipt}/cancel", [
-        GoodsReceiptController::class,
-        "cancel",
-    ]);
-    Route::apiResource("/goods-receipts", GoodsReceiptController::class);
+        // Purchase Order routes
+        Route::get("/purchase-orders/stats", [
+            PurchaseOrderController::class,
+            "stats",
+        ]);
+        Route::get("/purchase-orders/pending-approval", [
+            PurchaseOrderController::class,
+            "pendingApproval",
+        ]);
+        Route::get("/purchase-orders/needs-receiving", [
+            PurchaseOrderController::class,
+            "needsReceiving",
+        ]);
+        Route::patch("/purchase-orders/{purchaseOrder}/submit", [
+            PurchaseOrderController::class,
+            "submitForApproval",
+        ]);
+        Route::patch("/purchase-orders/{purchaseOrder}/approve", [
+            PurchaseOrderController::class,
+            "approve",
+        ]);
+        Route::patch("/purchase-orders/{purchaseOrder}/reject", [
+            PurchaseOrderController::class,
+            "reject",
+        ]);
+        Route::patch("/purchase-orders/{purchaseOrder}/mark-ordered", [
+            PurchaseOrderController::class,
+            "markAsOrdered",
+        ]);
+        Route::patch("/purchase-orders/{purchaseOrder}/cancel", [
+            PurchaseOrderController::class,
+            "cancel",
+        ]);
+        Route::apiResource(
+            "/purchase-orders",
+            PurchaseOrderController::class,
+        );
 
-    // Stock Movement routes
-    Route::get("/stock-movements/stats", [
-        StockMovementController::class,
-        "stats",
-    ]);
-    Route::get("/stock-movements/reasons", [
-        StockMovementController::class,
-        "reasons",
-    ]);
-    Route::get("/stock-movements/summary", [
-        StockMovementController::class,
-        "summary",
-    ]);
-    Route::get("/stock-movements/stock-card/{medicine}", [
-        StockMovementController::class,
-        "stockCard",
-    ]);
-    Route::post("/stock-movements/adjustment", [
-        StockMovementController::class,
-        "adjustment",
-    ]);
-    Route::apiResource(
-        "/stock-movements",
-        StockMovementController::class,
-    )->only(["index", "show"]);
+        // Goods Receipt routes
+        Route::get("/goods-receipts/stats", [
+            GoodsReceiptController::class,
+            "stats",
+        ]);
+        Route::get("/goods-receipts/from-po/{purchaseOrder}", [
+            GoodsReceiptController::class,
+            "createFromPo",
+        ]);
+        Route::patch("/goods-receipts/{goodsReceipt}/complete", [
+            GoodsReceiptController::class,
+            "complete",
+        ]);
+        Route::patch("/goods-receipts/{goodsReceipt}/cancel", [
+            GoodsReceiptController::class,
+            "cancel",
+        ]);
+        Route::apiResource("/goods-receipts", GoodsReceiptController::class);
+
+        // Stock Movement routes
+        Route::get("/stock-movements/stats", [
+            StockMovementController::class,
+            "stats",
+        ]);
+        Route::get("/stock-movements/reasons", [
+            StockMovementController::class,
+            "reasons",
+        ]);
+        Route::get("/stock-movements/summary", [
+            StockMovementController::class,
+            "summary",
+        ]);
+        Route::get("/stock-movements/stock-card/{medicine}", [
+            StockMovementController::class,
+            "stockCard",
+        ]);
+        Route::post("/stock-movements/adjustment", [
+            StockMovementController::class,
+            "adjustment",
+        ]);
+        Route::apiResource(
+            "/stock-movements",
+            StockMovementController::class,
+        )->only(["index", "show"]);
+    });
 
     // =====================
-    // DOCTOR SCHEDULE MODULE
+    // DOCTOR SCHEDULE MODULE (read: staff, write: admin)
     // =====================
-
-    // Doctor Schedule routes
-    Route::get("/schedules/available-doctors", [
-        DoctorScheduleController::class,
-        "availableDoctors",
-    ]);
-    Route::get("/schedules/day-options", [
-        DoctorScheduleController::class,
-        "dayOptions",
-    ]);
-    Route::get("/doctors/{doctor}/schedules", [
-        DoctorScheduleController::class,
-        "doctorSchedule",
-    ]);
+    Route::middleware($STAFF)->group(function () {
+        Route::get("/schedules/available-doctors", [
+            DoctorScheduleController::class,
+            "availableDoctors",
+        ]);
+        Route::get("/schedules/day-options", [
+            DoctorScheduleController::class,
+            "dayOptions",
+        ]);
+        Route::get("/doctors/{doctor}/schedules", [
+            DoctorScheduleController::class,
+            "doctorSchedule",
+        ]);
+    });
     Route::patch("/schedules/{schedule}/toggle-status", [
         DoctorScheduleController::class,
         "toggleStatus",
-    ]);
-    Route::apiResource("/schedules", DoctorScheduleController::class);
+    ])->middleware($ADMIN);
+    Route::apiResource("/schedules", DoctorScheduleController::class)
+        ->only(["index", "show"])
+        ->middleware($STAFF);
+    Route::apiResource("/schedules", DoctorScheduleController::class)
+        ->except(["index", "show"])
+        ->middleware($ADMIN);
 
     // =====================
     // REPORTS MODULE
     // =====================
-    Route::prefix("reports")->group(function () {
-        Route::get("/summary", [ReportController::class, "summary"]);
-        Route::get("/visits", [ReportController::class, "visits"]);
-        Route::get("/revenue", [ReportController::class, "revenue"]);
-        Route::get("/diagnoses", [ReportController::class, "diagnoses"]);
-        Route::get("/doctors", [ReportController::class, "doctors"]);
-        Route::get("/departments", [ReportController::class, "departments"]);
-    });
+    Route::prefix("reports")
+        ->middleware($REPORTS)
+        ->group(function () {
+            Route::get("/summary", [ReportController::class, "summary"]);
+            Route::get("/visits", [ReportController::class, "visits"]);
+            Route::get("/revenue", [ReportController::class, "revenue"]);
+            Route::get("/diagnoses", [ReportController::class, "diagnoses"]);
+            Route::get("/doctors", [ReportController::class, "doctors"]);
+            Route::get("/departments", [
+                ReportController::class,
+                "departments",
+            ]);
+        });
 
     // =====================
-    // MEDICAL LETTERS MODULE
+    // MEDICAL LETTERS MODULE (read: clinical, write: doctor)
     // =====================
-    Route::get("/medical-letters/stats", [
-        MedicalLetterController::class,
-        "stats",
-    ]);
-    Route::get("/medical-letters/{medicalLetter}/print", [
-        MedicalLetterController::class,
-        "print",
-    ]);
-    Route::apiResource("/medical-letters", MedicalLetterController::class);
+    Route::middleware($CLINICAL)->group(function () {
+        Route::get("/medical-letters/stats", [
+            MedicalLetterController::class,
+            "stats",
+        ]);
+        Route::get("/medical-letters/{medicalLetter}/print", [
+            MedicalLetterController::class,
+            "print",
+        ]);
+    });
+    Route::apiResource("/medical-letters", MedicalLetterController::class)
+        ->only(["index", "show"])
+        ->middleware($CLINICAL);
+    Route::apiResource("/medical-letters", MedicalLetterController::class)
+        ->except(["index", "show"])
+        ->middleware($DOCTOR);
 });
 
 // Public route for clinic info (no auth required)
@@ -432,6 +656,8 @@ Route::prefix("kiosk")->group(function () {
         DoctorScheduleController::class,
         "kioskSchedules",
     ]);
-    Route::post("/take-queue", [QueueController::class, "take"]);
+    Route::post("/take-queue", [QueueController::class, "kioskTake"])->middleware(
+        "throttle:30,1",
+    );
     Route::get("/queue-display", [QueueController::class, "display"]);
 });

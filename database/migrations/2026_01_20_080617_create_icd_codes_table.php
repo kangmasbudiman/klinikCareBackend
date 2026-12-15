@@ -54,8 +54,10 @@ return new class extends Migration {
             $table->index("is_active");
             $table->index("is_bpjs_claimable");
 
-            // Full text search untuk nama
-            $table->fullText(["code", "name_id", "name_en"]);
+            // Full text search untuk nama (MySQL/PostgreSQL only; tests run on SQLite)
+            if (Schema::getConnection()->getDriverName() !== "sqlite") {
+                $table->fullText(["code", "name_id", "name_en"]);
+            }
         });
     }
 

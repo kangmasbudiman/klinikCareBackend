@@ -237,6 +237,15 @@ class QueueController extends Controller
     /**
      * Take a new queue number
      */
+    public function kioskTake(Request $request): JsonResponse
+    {
+        // Public kiosk: never trust a patient id from an anonymous caller.
+        // Logged-in patients use POST /api/me/queues instead.
+        $request->replace($request->except("patient_id"));
+
+        return $this->take($request);
+    }
+
     public function take(Request $request): JsonResponse
     {
         $validated = $request->validate([

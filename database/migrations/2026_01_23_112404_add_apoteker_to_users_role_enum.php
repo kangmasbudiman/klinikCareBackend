@@ -9,6 +9,11 @@ return new class extends Migration {
      */
     public function up(): void
     {
+        // MODIFY COLUMN ... ENUM is MySQL-only (tests run on SQLite)
+        if (DB::getDriverName() !== "mysql") {
+            return;
+        }
+
         DB::statement(
             "ALTER TABLE users MODIFY COLUMN role ENUM('super_admin', 'admin_klinik', 'dokter', 'perawat', 'kasir', 'pasien', 'apoteker') DEFAULT 'pasien'",
         );
@@ -19,6 +24,10 @@ return new class extends Migration {
      */
     public function down(): void
     {
+        if (DB::getDriverName() !== "mysql") {
+            return;
+        }
+
         DB::statement(
             "ALTER TABLE users MODIFY COLUMN role ENUM('super_admin', 'admin_klinik', 'dokter', 'perawat', 'kasir', 'pasien') DEFAULT 'pasien'",
         );

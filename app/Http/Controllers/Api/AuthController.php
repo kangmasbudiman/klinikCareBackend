@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Patient;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,6 +52,54 @@ class AuthController extends Controller
                 "token" => $token,
             ],
         ]);
+    }
+
+    /**
+     * Patient self-activation from the mobile app: prove ownership of an
+     * existing patient record (No. RM + tanggal lahir), then create a login.
+     */
+    public function activatePatient(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            "medical_record_number" => "required|string|max:20",
+            "birth_date" => "required|date_format:Y-m-d",
+            "email" => "required|email|max:255|unique:users,email",
+            "password" => "required|string|min:8|confirmed",
+        ]);
+
+        $patient = Patient::where(
+            "medical_record_number",
+            trim($validated["medical_record_number"]),
+        )
+            ->whereDate("birth_date", $validated["birth_date"])
+            ->where("is_active", true)
+            ->first();
+
+        // One generic message, so the form can't be used to probe records
+        if (!$patient || $patient->user_id) {
+            throw ValidationException::withMessages([
+                "medical_record_number" => [
+                    "Data pasien tidak cocok atau akun sudah diaktifkan. Hubungi klinik bila perlu bantuan.",
+                ],
+            ]);
+        }
+
+        $user = $patient->createAccount(
+            $validated["email"],
+            $validated["password"],
+        );
+
+        return response()->json(
+            [
+                "success" => true,
+                "message" => "Akun berhasil diaktifkan",
+                "data" => [
+                    "user" => $this->formatUser($user),
+                    "token" => $user->createToken("auth-token")->plainTextToken,
+                ],
+            ],
+            201,
+        );
     }
 
     /**
@@ -182,6 +231,10 @@ class AuthController extends Controller
             "is_active" => $user->is_active,
             "departments" => $departments,
             "primary_department_id" => $primaryDepartmentId,
+            "patient_id" =>
+                $user->role === User::ROLE_PASIEN
+                    ? $user->patient()->value("id")
+                    : null,
             "email_verified_at" => $user->email_verified_at?->toISOString(),
             "created_at" => $user->created_at->toISOString(),
             "updated_at" => $user->updated_at->toISOString(),

@@ -15,6 +15,22 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // No stateful middleware for pure token-based API
         // Remove EnsureFrontendRequestsAreStateful to avoid CSRF requirement
+
+        $middleware->alias([
+            "role" => \App\Http\Middleware\EnsureUserHasRole::class,
+            "active" => \App\Http\Middleware\EnsureUserIsActive::class,
+        ]);
+
+        // Check active/role before route-model binding, so unauthorized users
+        // get 403 instead of learning whether a record exists (404).
+        $middleware->prependToPriorityList(
+            before: \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            prepend: \App\Http\Middleware\EnsureUserIsActive::class,
+        );
+        $middleware->prependToPriorityList(
+            before: \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            prepend: \App\Http\Middleware\EnsureUserHasRole::class,
+        );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Return JSON for API requests

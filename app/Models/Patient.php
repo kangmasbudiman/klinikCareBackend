@@ -4,7 +4,9 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 class Patient extends Model
 {
@@ -106,6 +108,37 @@ class Patient extends Model
     public function queues(): HasMany
     {
         return $this->hasMany(Queue::class);
+    }
+
+    /**
+     * Login account (role pasien) for the mobile app, if activated
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Create a pasien login account and link it to this patient.
+     * Caller must check that the patient has no account yet.
+     */
+    public function createAccount(string $email, string $password): User
+    {
+        return DB::transaction(function () use ($email, $password) {
+            $user = User::create([
+                "name" => $this->name,
+                "email" => $email,
+                "password" => $password, // hashed by User cast
+                "role" => User::ROLE_PASIEN,
+                "phone" => $this->phone,
+                "is_active" => true,
+            ]);
+
+            $this->user()->associate($user);
+            $this->save();
+
+            return $user;
+        });
     }
 
     /**

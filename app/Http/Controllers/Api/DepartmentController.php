@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Department;
+use App\Models\Queue;
+use App\Models\QueueSetting;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\Rule;
@@ -85,7 +87,33 @@ class DepartmentController extends Controller
     {
         $departments = Department::active()
             ->orderBy("name")
-            ->get(["id", "code", "name", "color", "icon"]);
+            ->get(["id", "code", "name", "color", "icon", "quota_per_day"]);
+
+        // The limit actually enforced when taking a queue lives in
+        // queue_settings, so report today's remaining quota from there.
+        $settings = QueueSetting::whereIn("department_id", $departments->pluck("id"))
+            ->get()
+            ->keyBy("department_id");
+        $takenToday = Queue::today()
+            ->whereIn("department_id", $departments->pluck("id"))
+            ->whereNotIn("status", ["cancelled"])
+            ->selectRaw("department_id, COUNT(*) as total")
+            ->groupBy("department_id")
+            ->pluck("total", "department_id");
+
+        $departments->each(function (Department $department) use ($settings, $takenToday) {
+            $setting = $settings->get($department->id);
+            $open = $setting !== null && $setting->is_active;
+
+            $department->setAttribute("queue_open", $open);
+            $department->setAttribute("daily_quota", $setting?->daily_quota);
+            $department->setAttribute(
+                "remaining_quota",
+                $open
+                    ? max(0, $setting->daily_quota - (int) ($takenToday[$department->id] ?? 0))
+                    : 0,
+            );
+        });
 
         return response()->json([
             "success" => true,

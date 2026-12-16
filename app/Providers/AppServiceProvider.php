@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Models\Queue;
+use App\Observers\QueueObserver;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,6 +21,6 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        Queue::observe(QueueObserver::class);
     }
 }

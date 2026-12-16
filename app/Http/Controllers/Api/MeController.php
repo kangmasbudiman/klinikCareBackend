@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\DeviceToken;
 use App\Models\MedicalRecord;
 use App\Models\Patient;
 use App\Models\Queue;
@@ -147,6 +148,94 @@ class MeController extends Controller
         $request->replace([...$validated, "patient_id" => $patient->id]);
 
         return app(QueueController::class)->take($request);
+    }
+
+    /**
+     * In-app notification list (newest first) with the unread count.
+     */
+    public function notifications(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $page = $user->notifications()->paginate($this->perPage($request, 20));
+
+        return response()->json([
+            "success" => true,
+            "data" => collect($page->items())->map(fn ($n) => [
+                "id" => $n->id,
+                "type" => $n->data["type"] ?? "general",
+                "title" => $n->data["title"] ?? "",
+                "message" => $n->data["message"] ?? "",
+                "data" => collect($n->data)->except(["type", "title", "message"]),
+                "is_read" => $n->read_at !== null,
+                "created_at" => $n->created_at?->toISOString(),
+            ]),
+            "meta" => [
+                "current_page" => $page->currentPage(),
+                "last_page" => $page->lastPage(),
+                "per_page" => $page->perPage(),
+                "total" => $page->total(),
+                "unread_count" => $user->unreadNotifications()->count(),
+            ],
+        ]);
+    }
+
+    /**
+     * Mark the given notifications (or all, when no ids) as read.
+     */
+    public function markNotificationsRead(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            "ids" => ["nullable", "array"],
+            "ids.*" => ["string"],
+        ]);
+
+        $query = $request->user()->unreadNotifications();
+        if (!empty($validated["ids"])) {
+            $query->whereIn("id", $validated["ids"]);
+        }
+        $query->update(["read_at" => now()]);
+
+        return response()->json([
+            "success" => true,
+            "unread_count" => $request->user()->unreadNotifications()->count(),
+        ]);
+    }
+
+    /**
+     * Register this phone for push notifications. A token already used by
+     * another account moves to the current one (shared/handed-down phone).
+     */
+    public function registerDevice(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            "token" => ["required", "string", "max:512"],
+            "platform" => ["nullable", "in:android,ios"],
+        ]);
+
+        DeviceToken::updateOrCreate(
+            ["token" => $validated["token"]],
+            [
+                "user_id" => $request->user()->id,
+                "platform" => $validated["platform"] ?? null,
+                "last_used_at" => now(),
+            ],
+        );
+
+        return response()->json(["success" => true]);
+    }
+
+    /**
+     * Stop push to this phone (called on logout).
+     */
+    public function unregisterDevice(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            "token" => ["required", "string", "max:512"],
+        ]);
+
+        $request->user()->deviceTokens()->where("token", $validated["token"])->delete();
+
+        return response()->json(["success" => true]);
     }
 
     /**

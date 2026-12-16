@@ -22,3 +22,7 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Firebase service account (push notifications)
+/storage/app/firebase/
+*-firebase-adminsdk-*.json

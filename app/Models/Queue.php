@@ -31,6 +31,7 @@ class Queue extends Model
     protected $casts = [
         "queue_date" => "date",
         "called_at" => "datetime",
+        "near_turn_notified_at" => "datetime",
         "started_at" => "datetime",
         "completed_at" => "datetime",
     ];

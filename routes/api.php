@@ -110,6 +110,22 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
                 "takeQueue",
             ])->middleware("throttle:10,1");
             Route::get("/queues/{queue}", [MeController::class, "queue"]);
+            Route::get("/notifications", [
+                MeController::class,
+                "notifications",
+            ]);
+            Route::post("/notifications/read", [
+                MeController::class,
+                "markNotificationsRead",
+            ]);
+            Route::post("/device-tokens", [
+                MeController::class,
+                "registerDevice",
+            ])->middleware("throttle:20,1");
+            Route::delete("/device-tokens", [
+                MeController::class,
+                "unregisterDevice",
+            ]);
         });
 
     // =====================

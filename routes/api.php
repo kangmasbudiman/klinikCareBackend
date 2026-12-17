@@ -689,6 +689,10 @@ Route::prefix("kiosk")->group(function () {
         DoctorScheduleController::class,
         "kioskSchedules",
     ]);
+    Route::get("/doctor-schedules", [
+        DoctorScheduleController::class,
+        "weeklySchedules",
+    ]);
     Route::post("/take-queue", [QueueController::class, "kioskTake"])->middleware(
         "throttle:30,1",
     );

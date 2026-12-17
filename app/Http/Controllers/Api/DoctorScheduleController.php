@@ -492,4 +492,59 @@ class DoctorScheduleController extends Controller
             "day_label" => DoctorSchedule::DAY_LABELS[$dayOfWeek] ?? "",
         ]);
     }
+
+    /**
+     * Jadwal praktik mingguan untuk aplikasi pasien (publik, tanpa kuota harian).
+     * Hanya jadwal aktif di poli aktif. Opsional ?department_id= untuk satu poli.
+     */
+    public function weeklySchedules(Request $request): JsonResponse
+    {
+        $request->validate([
+            "department_id" => "nullable|integer",
+        ]);
+
+        $schedules = DoctorSchedule::with([
+            "doctor:id,name",
+            "department:id,name,color,is_active",
+        ])
+            ->active()
+            ->whereHas("department", fn($q) => $q->where("is_active", true))
+            ->when(
+                $request->filled("department_id"),
+                fn($q) => $q->forDepartment((int) $request->department_id),
+            )
+            ->orderBy("day_of_week")
+            ->orderBy("start_time")
+            ->get();
+
+        $data = $schedules
+            ->filter(fn($s) => $s->doctor !== null)
+            ->map(
+                fn($schedule) => [
+                    "id" => $schedule->id,
+                    "doctor" => [
+                        "id" => $schedule->doctor->id,
+                        "name" => $schedule->doctor->name,
+                    ],
+                    "department" => [
+                        "id" => $schedule->department->id,
+                        "name" => $schedule->department->name,
+                        "color" => $schedule->department->color,
+                    ],
+                    "day_of_week" => $schedule->day_of_week,
+                    "day_label" => $schedule->day_label,
+                    "start_time" => $schedule->start_time?->format("H:i"),
+                    "end_time" => $schedule->end_time?->format("H:i"),
+                    "time_range" => $schedule->time_range,
+                    "quota" => $schedule->quota,
+                ],
+            )
+            ->values();
+
+        return response()->json([
+            "success" => true,
+            "data" => $data,
+            "today" => now()->dayOfWeek,
+        ]);
+    }
 }

@@ -1,5 +1,10 @@
 FROM php:8.2-fpm
 
+# Zona waktu server: WIB
+RUN apt-get update && apt-get install -y tzdata
+ENV TZ=Asia/Jakarta
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
+
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
     git \

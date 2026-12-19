@@ -1,6 +1,5 @@
 <?php
 
-use App\Support\Tenancy;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -11,6 +10,42 @@ use Illuminate\Support\Facades\Schema;
  * Data lama dipindahkan ke klinik pertama (KLINIK1).
  */
 return new class extends Migration {
+    /**
+     * Daftar tabel dibekukan saat migrasi ini dibuat. Jangan pakai
+     * Tenancy::TABLES di sini: tabel baru yang ditambahkan ke sana kemudian
+     * belum ada saat migrasi ini berjalan pada instalasi baru.
+     */
+    private const TABLES = [
+        "clinic_settings",
+        "departments",
+        "doctor_schedules",
+        "services",
+        "patients",
+        "queues",
+        "queue_settings",
+        "medical_records",
+        "medical_letters",
+        "invoices",
+        "prescriptions",
+        "medicines",
+        "medicine_categories",
+        "medicine_batches",
+        "stock_movements",
+        "suppliers",
+        "purchase_orders",
+        "goods_receipts",
+        "roles",
+    ];
+
+    private const CHILD_TABLES = [
+        "medical_record_diagnoses",
+        "medical_record_services",
+        "invoice_items",
+        "prescription_items",
+        "purchase_order_items",
+        "goods_receipt_items",
+    ];
+
     /** Index unik global yang menjadi unik per klinik: tabel => [index lama, kolom]. */
     private const UNIQUES = [
         ["departments", "departments_code_unique", ["code"]],
@@ -61,7 +96,7 @@ return new class extends Migration {
             ]);
         }
 
-        foreach ([...Tenancy::TABLES, ...Tenancy::CHILD_TABLES] as $name) {
+        foreach ([...self::TABLES, ...self::CHILD_TABLES] as $name) {
             // Tambah kolom → isi data lama → NOT NULL → baru pasang FK
             Schema::table($name, function (Blueprint $table) {
                 $table->unsignedBigInteger("clinic_id")->nullable()->after("id");
@@ -107,7 +142,7 @@ return new class extends Migration {
             });
         }
 
-        foreach (["users", ...Tenancy::TABLES, ...Tenancy::CHILD_TABLES] as $name) {
+        foreach (["users", ...self::TABLES, ...self::CHILD_TABLES] as $name) {
             Schema::table($name, function (Blueprint $table) {
                 $table->dropConstrainedForeignId("clinic_id");
             });

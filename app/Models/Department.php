@@ -65,6 +65,7 @@ class Department extends Model
         "quota_per_day",
         "default_service_id",
         "is_active",
+        "satusehat_location_id",
     ];
 
     /**

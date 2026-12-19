@@ -167,9 +167,21 @@ class User extends Authenticatable
         "password",
         "role",
         "phone",
+        "nik",
+        "satusehat_practitioner_id",
         "avatar",
         "is_active",
     ];
+
+    /** NIK berubah → ID IHS lama tidak berlaku lagi, cari ulang saat sinkron. */
+    protected static function booted(): void
+    {
+        static::saving(function (self $model) {
+            if ($model->exists && $model->isDirty("nik") && !$model->isDirty("satusehat_practitioner_id")) {
+                $model->satusehat_practitioner_id = null;
+            }
+        });
+    }
 
     /**
      * The attributes that should be hidden for serialization.

@@ -32,6 +32,8 @@ final class Tenancy
         "purchase_orders",
         "goods_receipts",
         "roles",
+        "satusehat_settings",
+        "satusehat_logs",
     ];
 
     /** Tabel rincian; ikut induknya, tetap diberi clinic_id sebagai pengaman. */

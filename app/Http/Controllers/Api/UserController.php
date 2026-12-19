@@ -119,6 +119,8 @@ class UserController extends Controller
                 "email" => ["required", "email", "unique:users,email"],
                 "password" => ["required", "string", "min:6", "max:50"],
                 "phone" => ["nullable", "string", "max:20"],
+                // NIK dokter dipakai untuk mencari ID IHS (Practitioner) di SATUSEHAT
+                "nik" => ["nullable", "digits:16"],
                 "role" => ["required", Rule::in(array_keys(User::ROLES))],
                 "is_active" => ["boolean"],
                 "avatar" => ["nullable", "string"],
@@ -134,6 +136,7 @@ class UserController extends Controller
                 "password.min" => "Password minimal 6 karakter",
                 "role.required" => "Role wajib dipilih",
                 "role.in" => "Role tidak valid",
+                "nik.digits" => "NIK harus 16 digit angka",
             ],
         );
 
@@ -179,6 +182,8 @@ class UserController extends Controller
                 ],
                 "password" => ["nullable", "string", "min:6", "max:50"],
                 "phone" => ["nullable", "string", "max:20"],
+                // NIK dokter dipakai untuk mencari ID IHS (Practitioner) di SATUSEHAT
+                "nik" => ["nullable", "digits:16"],
                 "role" => ["required", Rule::in(array_keys(User::ROLES))],
                 "is_active" => ["boolean"],
                 "avatar" => ["nullable", "string"],
@@ -193,6 +198,7 @@ class UserController extends Controller
                 "password.min" => "Password minimal 6 karakter",
                 "role.required" => "Role wajib dipilih",
                 "role.in" => "Role tidak valid",
+                "nik.digits" => "NIK harus 16 digit angka",
             ],
         );
 

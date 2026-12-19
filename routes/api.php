@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\ClinicSettingController;
 use App\Http\Controllers\Api\ServiceController;
 use App\Http\Controllers\Api\ClinicRegistrationController;
 use App\Http\Controllers\Api\IcdCodeController;
+use App\Http\Controllers\Api\SatuSehatController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\PermissionController;
 use App\Http\Controllers\Api\PatientController;
@@ -264,6 +265,21 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
     Route::apiResource("/icd-codes", IcdCodeController::class)
         ->only(["index", "show"])
         ->middleware($STAFF);
+
+    // SATUSEHAT (Kemenkes) tahap 1: koneksi, ID IHS, Location
+    Route::middleware($ADMIN)->prefix("satusehat")->group(function () {
+        Route::get("/settings", [SatuSehatController::class, "showSettings"]);
+        Route::put("/settings", [SatuSehatController::class, "updateSettings"]);
+        Route::post("/test", [SatuSehatController::class, "testConnection"])->middleware("throttle:10,1");
+        Route::get("/readiness", [SatuSehatController::class, "readiness"]);
+        Route::get("/logs", [SatuSehatController::class, "logs"]);
+        Route::post("/practitioners/sync", [SatuSehatController::class, "syncAllPractitioners"]);
+        Route::post("/practitioners/{user}/sync", [SatuSehatController::class, "syncPractitioner"]);
+        Route::post("/patients/sync", [SatuSehatController::class, "syncPatientsBatch"]);
+        Route::post("/patients/{patient}/sync", [SatuSehatController::class, "syncPatient"]);
+        Route::post("/locations/sync", [SatuSehatController::class, "syncAllLocations"]);
+        Route::post("/locations/{department}/sync", [SatuSehatController::class, "syncLocation"]);
+    });
 
     // Clinic Settings routes (read is above, for everyone)
     Route::middleware($ADMIN)->group(function () {

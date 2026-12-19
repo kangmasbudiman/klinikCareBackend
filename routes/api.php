@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\ClinicRegistrationController;
 use App\Http\Controllers\Api\IcdCodeController;
 use App\Http\Controllers\Api\SatuSehatController;
 use App\Http\Controllers\Api\SatuSehatEncounterController;
+use App\Http\Controllers\Api\Platform\SatuSehatController as PlatformSatuSehatController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\PermissionController;
 use App\Http\Controllers\Api\PatientController;
@@ -711,6 +712,17 @@ Route::prefix("platform")
     ->group(function () {
         Route::get("/clinics/stats", [PlatformClinicController::class, "stats"]);
         Route::apiResource("/clinics", PlatformClinicController::class)->except(["destroy"]);
+
+        // Panel SATUSEHAT per klinik (baca saja + tes koneksi)
+        Route::prefix("/clinics/{clinic}/satusehat")->group(function () {
+            Route::get("/settings", [PlatformSatuSehatController::class, "settings"]);
+            Route::post("/test", [PlatformSatuSehatController::class, "test"])->middleware("throttle:10,1");
+            Route::get("/readiness", [PlatformSatuSehatController::class, "readiness"]);
+            Route::get("/logs", [PlatformSatuSehatController::class, "logs"]);
+            Route::get("/encounters", [PlatformSatuSehatController::class, "encounters"]);
+            Route::get("/encounters/{medicalRecord}/remote", [PlatformSatuSehatController::class, "remote"])
+                ->whereNumber("medicalRecord")->middleware("throttle:30,1");
+        });
 
         // Data global yang dipakai semua klinik (dikelola pusat)
         Route::get("/icd-codes/stats", [IcdCodeController::class, "stats"]);

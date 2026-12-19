@@ -88,6 +88,17 @@ class ClinicRegistrationTest extends TestCase
             ->assertJsonPath("data.available", true);
     }
 
+    /** Cek kode berulang saat mengetik tidak boleh menghabiskan jatah pendaftaran. */
+    public function test_checking_codes_while_typing_does_not_block_sign_up(): void
+    {
+        foreach (["K", "KL", "KLI", "KLIN", "KLINI", "KLINIK", "KLINIK2", "KLINIK3"] as $code) {
+            $this->getJson("/api/clinic-registration/check-code?code={$code}")->assertOk();
+        }
+        $this->postJson("/api/auth/login", ["email" => "x@x.id", "password" => "salah"]);
+
+        $this->postJson("/api/clinic-registration", $this->payload())->assertCreated();
+    }
+
     public function test_self_signup_can_be_turned_off(): void
     {
         config(["clinexa.self_signup" => false]);

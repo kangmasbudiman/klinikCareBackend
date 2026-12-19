@@ -65,26 +65,26 @@ $REPORTS = "role:admin_klinik,apoteker";
 
 // Public routes
 Route::post("/auth/login", [AuthController::class, "login"])->middleware(
-    "throttle:10,1",
+    "throttle:10,1,login",
 );
 // Pendaftaran mandiri klinik baru (trial)
 Route::get("/clinic-registration/check-code", [ClinicRegistrationController::class, "checkCode"])
-    ->middleware("throttle:60,1");
+    ->middleware("throttle:60,1,checkCode");
 Route::post("/clinic-registration", [ClinicRegistrationController::class, "register"])
-    ->middleware("throttle:5,60");
+    ->middleware("throttle:10,60,register");
 
 Route::post("/auth/activate-patient", [
     AuthController::class,
     "activatePatient",
-])->middleware(["clinic", "throttle:5,1"]);
+])->middleware(["clinic", "throttle:5,1,activatePatient"]);
 Route::post("/auth/forgot-password", [
     PasswordResetController::class,
     "sendCode",
-])->middleware("throttle:3,1");
+])->middleware("throttle:3,1,sendCode");
 Route::post("/auth/reset-password", [
     PasswordResetController::class,
     "reset",
-])->middleware("throttle:10,1");
+])->middleware("throttle:10,1,reset");
 
 // Protected routes (require authentication)
 Route::middleware(["auth:sanctum", "active"])->group(function () use (
@@ -122,7 +122,7 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
             Route::post("/queues", [
                 MeController::class,
                 "takeQueue",
-            ])->middleware("throttle:10,1");
+            ])->middleware("throttle:10,1,takeQueue");
             Route::get("/queues/{queue}", [MeController::class, "queue"]);
             Route::get("/notifications", [
                 MeController::class,
@@ -135,7 +135,7 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
             Route::post("/device-tokens", [
                 MeController::class,
                 "registerDevice",
-            ])->middleware("throttle:20,1");
+            ])->middleware("throttle:20,1,registerDevice");
             Route::delete("/device-tokens", [
                 MeController::class,
                 "unregisterDevice",
@@ -278,7 +278,7 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
     Route::middleware($ADMIN)->prefix("satusehat")->group(function () {
         Route::get("/settings", [SatuSehatController::class, "showSettings"]);
         Route::put("/settings", [SatuSehatController::class, "updateSettings"]);
-        Route::post("/test", [SatuSehatController::class, "testConnection"])->middleware("throttle:10,1");
+        Route::post("/test", [SatuSehatController::class, "testConnection"])->middleware("throttle:10,1,testConnection");
         Route::get("/readiness", [SatuSehatController::class, "readiness"]);
         Route::get("/logs", [SatuSehatController::class, "logs"]);
         Route::post("/practitioners/sync", [SatuSehatController::class, "syncAllPractitioners"]);
@@ -288,13 +288,13 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
         Route::post("/locations/sync", [SatuSehatController::class, "syncAllLocations"]);
         Route::post("/locations/{department}/sync", [SatuSehatController::class, "syncLocation"]);
         Route::get("/encounters", [SatuSehatEncounterController::class, "index"]);
-        Route::post("/encounters/send", [SatuSehatEncounterController::class, "sendBatch"])->middleware("throttle:20,1");
-        Route::get("/encounters/{medicalRecord}/remote", [SatuSehatEncounterController::class, "remote"])->middleware("throttle:30,1");
-        Route::post("/encounters/{medicalRecord}/dispense", [SatuSehatEncounterController::class, "sendDispense"])->middleware("throttle:30,1");
-        Route::post("/encounters/{medicalRecord}/results", [SatuSehatEncounterController::class, "sendResults"])->middleware("throttle:30,1");
-        Route::get("/kfa", [SatuSehatController::class, "searchKfa"])->middleware("throttle:60,1");
+        Route::post("/encounters/send", [SatuSehatEncounterController::class, "sendBatch"])->middleware("throttle:20,1,sendBatch");
+        Route::get("/encounters/{medicalRecord}/remote", [SatuSehatEncounterController::class, "remote"])->middleware("throttle:30,1,remote");
+        Route::post("/encounters/{medicalRecord}/dispense", [SatuSehatEncounterController::class, "sendDispense"])->middleware("throttle:30,1,sendDispense");
+        Route::post("/encounters/{medicalRecord}/results", [SatuSehatEncounterController::class, "sendResults"])->middleware("throttle:30,1,sendResults");
+        Route::get("/kfa", [SatuSehatController::class, "searchKfa"])->middleware("throttle:60,1,searchKfa");
         Route::put("/medicines/{medicine}/kfa", [SatuSehatController::class, "setMedicineKfa"]);
-        Route::post("/encounters/{medicalRecord}/send", [SatuSehatEncounterController::class, "send"])->middleware("throttle:30,1");
+        Route::post("/encounters/{medicalRecord}/send", [SatuSehatEncounterController::class, "send"])->middleware("throttle:30,1,send");
     });
 
     // Clinic Settings routes (read is above, for everyone)
@@ -525,7 +525,7 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
     });
     // Rekomendasi kode KFA saat mengetik nama obat (sebelum /medicines/{medicine})
     Route::get("/medicines/kfa-search", [SatuSehatController::class, "searchKfa"])
-        ->middleware([$PHARMACY, "throttle:60,1"]);
+        ->middleware([$PHARMACY, "throttle:60,1,searchKfa2"]);
     Route::apiResource("/medicines", MedicineController::class)
         ->only(["index", "show"])
         ->middleware($STAFF);
@@ -737,12 +737,12 @@ Route::prefix("platform")
         // Panel SATUSEHAT per klinik (baca saja + tes koneksi)
         Route::prefix("/clinics/{clinic}/satusehat")->group(function () {
             Route::get("/settings", [PlatformSatuSehatController::class, "settings"]);
-            Route::post("/test", [PlatformSatuSehatController::class, "test"])->middleware("throttle:10,1");
+            Route::post("/test", [PlatformSatuSehatController::class, "test"])->middleware("throttle:10,1,test");
             Route::get("/readiness", [PlatformSatuSehatController::class, "readiness"]);
             Route::get("/logs", [PlatformSatuSehatController::class, "logs"]);
             Route::get("/encounters", [PlatformSatuSehatController::class, "encounters"]);
             Route::get("/encounters/{medicalRecord}/remote", [PlatformSatuSehatController::class, "remote"])
-                ->whereNumber("medicalRecord")->middleware("throttle:30,1");
+                ->whereNumber("medicalRecord")->middleware("throttle:30,1,remote2");
         });
 
         // Data global yang dipakai semua klinik (dikelola pusat)
@@ -773,7 +773,7 @@ Route::prefix("kiosk")->middleware("clinic")->group(function () {
         "weeklySchedules",
     ]);
     Route::post("/take-queue", [QueueController::class, "kioskTake"])->middleware(
-        "throttle:30,1",
+        "throttle:30,1,kioskTake",
     );
     Route::get("/queue-display", [QueueController::class, "display"]);
 });

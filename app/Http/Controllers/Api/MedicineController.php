@@ -144,7 +144,11 @@ class MedicineController extends Controller
      */
     public function expiring(Request $request): JsonResponse
     {
-        $months = $request->get("months", 3);
+        // Query string selalu string; Carbon::addMonths() butuh int.
+        $validated = $request->validate([
+            "months" => "nullable|integer|min:1|max:24",
+        ]);
+        $months = (int) ($validated["months"] ?? 3);
 
         $batches = MedicineBatch::with("medicine.category")
             ->expiringSoon($months)

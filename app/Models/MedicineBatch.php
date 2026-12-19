@@ -121,7 +121,7 @@ class MedicineBatch extends Model
     public function scopeExpiringSoon($query, $months = 3)
     {
         return $query->where('expiry_date', '>', now())
-            ->where('expiry_date', '<=', now()->addMonths($months))
+            ->where('expiry_date', '<=', now()->addMonths((int) $months))
             ->where('current_qty', '>', 0);
     }
 

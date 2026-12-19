@@ -16,6 +16,12 @@ return Application::configure(basePath: dirname(__DIR__))
         // No stateful middleware for pure token-based API
         // Remove EnsureFrontendRequestsAreStateful to avoid CSRF requirement
 
+        // Tidak ada halaman login di backend: tamu di /api/* harus dapat
+        // 401 JSON, bukan 500 "Route [login] not defined".
+        $middleware->redirectGuestsTo(
+            fn(Request $request) => $request->is("api/*") ? null : "/",
+        );
+
         $middleware->alias([
             "role" => \App\Http\Middleware\EnsureUserHasRole::class,
             "active" => \App\Http\Middleware\EnsureUserIsActive::class,

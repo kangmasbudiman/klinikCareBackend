@@ -17,6 +17,12 @@ class Clinic extends Model
 
     public const PLANS = [self::PLAN_TRIAL, self::PLAN_BASIC, self::PLAN_PRO];
 
+    public const VIA_PLATFORM = "platform";
+    public const VIA_SELF_SIGNUP = "self_signup";
+
+    /** Kode klinik: huruf/angka, dipakai pasien & kiosk (?clinic=KODE). */
+    public const CODE_PATTERN = "/^[A-Z0-9]{3,20}$/";
+
     protected $attributes = [
         "plan" => self::PLAN_TRIAL,
         "is_active" => true,
@@ -26,6 +32,7 @@ class Clinic extends Model
         "code",
         "name",
         "plan",
+        "registered_via",
         "is_active",
         "subscription_ends_at",
         "contact_name",
@@ -49,6 +56,24 @@ class Clinic extends Model
     public function setting(): HasOne
     {
         return $this->hasOne(ClinicSetting::class);
+    }
+
+    /**
+     * Usulan kode unik dari nama klinik, mis. "Klinik Sehat Sentosa" → "SEHATSENTOSA".
+     */
+    public static function suggestCode(string $name): string
+    {
+        $words = preg_split("/\\s+/", strtoupper(trim($name))) ?: [];
+        // Kata umum tidak membedakan klinik
+        $words = array_filter($words, fn($w) => !in_array($w, ["KLINIK", "CLINIC", "PRATAMA", "UTAMA", "DR", "DR."], true));
+        $base = preg_replace("/[^A-Z0-9]/", "", implode("", $words)) ?: "KLINIK";
+        $base = substr(str_pad($base, 3, "X"), 0, 16);
+
+        $code = $base;
+        for ($i = 2; static::where("code", $code)->exists(); $i++) {
+            $code = $base . $i;
+        }
+        return $code;
     }
 
     /** Aktif dan langganan belum lewat (tanpa tanggal = tanpa batas). */

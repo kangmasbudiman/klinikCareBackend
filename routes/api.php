@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\DepartmentController;
 use App\Http\Controllers\Api\ClinicSettingController;
 use App\Http\Controllers\Api\ServiceController;
+use App\Http\Controllers\Api\ClinicRegistrationController;
 use App\Http\Controllers\Api\IcdCodeController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\PermissionController;
@@ -60,6 +61,12 @@ $REPORTS = "role:admin_klinik,apoteker";
 Route::post("/auth/login", [AuthController::class, "login"])->middleware(
     "throttle:10,1",
 );
+// Pendaftaran mandiri klinik baru (trial)
+Route::get("/clinic-registration/check-code", [ClinicRegistrationController::class, "checkCode"])
+    ->middleware("throttle:60,1");
+Route::post("/clinic-registration", [ClinicRegistrationController::class, "register"])
+    ->middleware("throttle:5,60");
+
 Route::post("/auth/activate-patient", [
     AuthController::class,
     "activatePatient",

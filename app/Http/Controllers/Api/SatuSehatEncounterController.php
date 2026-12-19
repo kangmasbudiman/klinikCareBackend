@@ -6,6 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\MedicalRecord;
 use App\Models\SatuSehatSetting;
 use App\Services\SatuSehat\EncounterSender;
+use App\Services\SatuSehat\SatuSehatClient;
+use App\Services\SatuSehat\SatuSehatException;
+use App\Services\SatuSehat\SatuSehatService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -95,6 +98,26 @@ class SatuSehatEncounterController extends Controller
                 "id", "satusehat_status", "satusehat_encounter_id", "satusehat_error", "satusehat_attempts", "satusehat_sent_at",
             ]),
         ], $sent ? 200 : 422);
+    }
+
+    /** Tampilkan kunjungan sebagaimana tersimpan di server SATUSEHAT. */
+    public function remote(MedicalRecord $medicalRecord): JsonResponse
+    {
+        if (!$medicalRecord->satusehat_encounter_id) {
+            return response()->json([
+                "success" => false,
+                "message" => "Kunjungan ini belum terkirim ke SATUSEHAT.",
+            ], 422);
+        }
+
+        try {
+            $service = new SatuSehatService(new SatuSehatClient(SatuSehatSetting::current()));
+            $data = $service->fetchEncounter($medicalRecord->satusehat_encounter_id, $medicalRecord);
+        } catch (SatuSehatException $e) {
+            return response()->json(["success" => false, "message" => $e->getMessage()], 422);
+        }
+
+        return response()->json(["success" => true, "message" => "OK", "data" => $data]);
     }
 
     /**

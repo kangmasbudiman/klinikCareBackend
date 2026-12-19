@@ -282,6 +282,7 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
         Route::post("/locations/{department}/sync", [SatuSehatController::class, "syncLocation"]);
         Route::get("/encounters", [SatuSehatEncounterController::class, "index"]);
         Route::post("/encounters/send", [SatuSehatEncounterController::class, "sendBatch"])->middleware("throttle:20,1");
+        Route::get("/encounters/{medicalRecord}/remote", [SatuSehatEncounterController::class, "remote"])->middleware("throttle:30,1");
         Route::post("/encounters/{medicalRecord}/send", [SatuSehatEncounterController::class, "send"])->middleware("throttle:30,1");
     });
 

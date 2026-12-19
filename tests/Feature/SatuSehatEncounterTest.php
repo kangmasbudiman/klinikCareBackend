@@ -251,4 +251,49 @@ class SatuSehatEncounterTest extends TestCase
 
         $this->getJson("/api/satusehat/encounters")->assertOk()->assertJsonCount(0, "data");
     }
+
+    public function test_sent_visit_can_be_viewed_as_stored_at_satusehat(): void
+    {
+        $this->enable();
+        $record = $this->record();
+        $record->forceFill(["status" => "completed", "satusehat_status" => MedicalRecord::SS_SENT, "satusehat_encounter_id" => "ENC-9"])->saveQuietly();
+        Http::fake([
+            self::STG . "/oauth2/v1/accesstoken*" => Http::response(["access_token" => "tok", "expires_in" => 3599]),
+            self::FHIR . "/Encounter/ENC-9" => Http::response([
+                "resourceType" => "Encounter", "id" => "ENC-9", "status" => "finished",
+                "class" => ["code" => "AMB", "display" => "ambulatory"],
+                "subject" => ["reference" => "Patient/P-1", "display" => "Budi"],
+                "participant" => [["individual" => ["reference" => "Practitioner/PRAC-1", "display" => "dr. Ani"]]],
+                "location" => [["location" => ["reference" => "Location/LOC-1", "display" => "Poli Umum"]]],
+                "period" => ["start" => "2026-12-19T09:00:00+07:00", "end" => "2026-12-19T09:30:00+07:00"],
+            ]),
+            self::FHIR . "/Condition*" => Http::response(["resourceType" => "Bundle", "total" => 1, "entry" => [["resource" => [
+                "id" => "C-1", "code" => ["coding" => [["code" => "J06.9", "display" => "ISPA"]]],
+            ]]]]),
+            self::FHIR . "/Observation*" => Http::response(["resourceType" => "Bundle", "total" => 1, "entry" => [["resource" => [
+                "id" => "O-1", "code" => ["coding" => [["code" => "8867-4", "display" => "Heart rate"]]],
+                "valueQuantity" => ["value" => 88, "unit" => "beats/minute"],
+            ]]]]),
+        ]);
+
+        Sanctum::actingAs(User::factory()->create(["role" => User::ROLE_ADMIN_KLINIK, "is_active" => true]));
+        $this->getJson("/api/satusehat/encounters/{$record->id}/remote")->assertOk()
+            ->assertJsonPath("data.encounter.status", "finished")
+            ->assertJsonPath("data.encounter.practitioner.display", "dr. Ani")
+            ->assertJsonPath("data.conditions.0.code", "J06.9")
+            ->assertJsonPath("data.observations.0.value", 88);
+
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), "/Observation?encounter=ENC-9"));
+    }
+
+    public function test_unsent_visit_cannot_be_viewed_remotely(): void
+    {
+        $this->enable();
+        Http::fake();
+        $record = $this->record();
+
+        Sanctum::actingAs(User::factory()->create(["role" => User::ROLE_ADMIN_KLINIK, "is_active" => true]));
+        $this->getJson("/api/satusehat/encounters/{$record->id}/remote")->assertStatus(422);
+        Http::assertNothingSent();
+    }
 }

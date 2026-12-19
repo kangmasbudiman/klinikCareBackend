@@ -105,6 +105,53 @@ class SatuSehatService
         return $id;
     }
 
+    /**
+     * Ambil kembali kunjungan dari SATUSEHAT (bukti data tersimpan di sana):
+     * Encounter beserta Condition & Observation yang merujuk ke sana.
+     */
+    public function fetchEncounter(string $encounterId, $subject = null): array
+    {
+        $encounter = $this->client->get("Encounter/{$encounterId}", [], "read", $subject);
+        $conditions = $this->client->get("Condition", ["encounter" => $encounterId], "read", $subject);
+        $observations = $this->client->get("Observation", ["encounter" => $encounterId], "read", $subject);
+
+        $coding = fn (?array $concept) => $concept["coding"][0] ?? [];
+        $ref = fn (?array $r) => $r ? ["reference" => $r["reference"] ?? null, "display" => $r["display"] ?? null] : null;
+        $resources = fn (array $bundle) => collect($bundle["entry"] ?? [])->pluck("resource")->filter();
+
+        return [
+            "encounter" => [
+                "id" => $encounter["id"] ?? $encounterId,
+                "identifier" => $encounter["identifier"][0]["value"] ?? null,
+                "status" => $encounter["status"] ?? null,
+                "class" => $encounter["class"]["display"] ?? ($encounter["class"]["code"] ?? null),
+                "period_start" => $encounter["period"]["start"] ?? null,
+                "period_end" => $encounter["period"]["end"] ?? null,
+                "patient" => $ref($encounter["subject"] ?? null),
+                "practitioner" => $ref($encounter["participant"][0]["individual"] ?? null),
+                "location" => $ref($encounter["location"][0]["location"] ?? null),
+                "organization" => $encounter["serviceProvider"]["reference"] ?? null,
+                "last_updated" => $encounter["meta"]["lastUpdated"] ?? null,
+            ],
+            "conditions" => $resources($conditions)->map(fn ($c) => [
+                "id" => $c["id"] ?? null,
+                "code" => $coding($c["code"] ?? null)["code"] ?? null,
+                "display" => $coding($c["code"] ?? null)["display"] ?? null,
+                "clinical_status" => $coding($c["clinicalStatus"] ?? null)["code"] ?? null,
+                "recorded_date" => $c["recordedDate"] ?? null,
+            ])->values()->all(),
+            "observations" => $resources($observations)->map(fn ($o) => [
+                "id" => $o["id"] ?? null,
+                "code" => $coding($o["code"] ?? null)["code"] ?? null,
+                "display" => $coding($o["code"] ?? null)["display"] ?? null,
+                "value" => $o["valueQuantity"]["value"] ?? null,
+                "unit" => $o["valueQuantity"]["unit"] ?? null,
+                "effective" => $o["effectiveDateTime"] ?? null,
+            ])->values()->all(),
+            "environment" => SatuSehatSetting::current()->environment,
+        ];
+    }
+
     public static function isValidNik(?string $nik): bool
     {
         return $nik !== null && preg_match('/^\d{16}$/', $nik) === 1;

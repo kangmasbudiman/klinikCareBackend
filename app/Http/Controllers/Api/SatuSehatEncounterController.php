@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\MedicalRecord;
+use App\Models\MedicalRecordResult;
 use App\Models\Prescription;
 use App\Models\SatuSehatSetting;
 use App\Services\SatuSehat\DispenseSender;
 use App\Services\SatuSehat\EncounterSender;
+use App\Services\SatuSehat\ResultSender;
 use App\Services\SatuSehat\SatuSehatClient;
 use App\Services\SatuSehat\SatuSehatException;
 use App\Services\SatuSehat\SatuSehatService;
@@ -35,6 +37,7 @@ class SatuSehatEncounterController extends Controller
             ->with([
                 "patient:id,name,medical_record_number", "doctor:id,name", "department:id,name",
                 "prescriptions:id,medical_record_id,status,satusehat_status,satusehat_error",
+                "results:id,medical_record_id,loinc_code,satusehat_status,satusehat_error,satusehat_resource_ids",
             ])
             ->select([
                 "id", "record_number", "patient_id", "doctor_id", "department_id", "visit_date", "completed_at",
@@ -73,9 +76,14 @@ class SatuSehatEncounterController extends Controller
                 "satusehat_error" => $r->satusehat_error,
                 "satusehat_attempts" => $r->satusehat_attempts,
                 "satusehat_sent_at" => $r->satusehat_sent_at,
-                "resources" => $this->resourceCounts($r->satusehat_resource_ids ?? []),
+                "resources" => $this->resourceCounts([
+                    ...($r->satusehat_resource_ids ?? []),
+                    ...$r->results->flatMap(fn ($res) => collect($res->satusehat_resource_ids ?? [])
+                        ->mapWithKeys(fn ($id, $key) => ["{$key}:{$res->id}" => $id]))->all(),
+                ]),
                 "warnings" => $r->satusehat_resource_ids["_warnings"] ?? [],
                 "dispense" => $this->dispenseSummary($r),
+                "results" => $this->resultsSummary($r),
             ])->values(),
             "meta" => [
                 "current_page" => $page->currentPage(),
@@ -211,6 +219,7 @@ class SatuSehatEncounterController extends Controller
         $labels = [
             "encounter" => "Encounter", "condition" => "Condition", "observation" => "Observation",
             "procedure" => "Procedure", "medication_request" => "MedicationRequest",
+            "service_request" => "ServiceRequest", "specimen" => "Specimen", "diagnostic_report" => "DiagnosticReport",
         ];
         $counts = [];
         foreach (array_keys($ids) as $key) {
@@ -238,7 +247,54 @@ class SatuSehatEncounterController extends Controller
         ];
     }
 
-    private function cannotSend(MedicalRecord $record): ?string
+    /** Status hasil penunjang yang punya kode LOINC (yang bisa dikirim). */
+    private function resultsSummary(MedicalRecord $record): ?array
+    {
+        $results = $record->results->filter(fn ($r) => filled($r->loinc_code));
+        if ($results->isEmpty()) {
+            return null;
+        }
+        $failed = $results->firstWhere("satusehat_status", MedicalRecord::SS_FAILED);
+        return [
+            "total" => $results->count(),
+            "sent" => $results->where("satusehat_status", MedicalRecord::SS_SENT)->count(),
+            "failed" => $results->where("satusehat_status", MedicalRecord::SS_FAILED)->count(),
+            "error" => $failed?->satusehat_error,
+        ];
+    }
+
+    /** Kirim (ulang) hasil lab/radiologi kunjungan yang belum terkirim. */
+    public function sendResults(MedicalRecord $medicalRecord): JsonResponse
+    {
+        if ($medicalRecord->satusehat_status !== MedicalRecord::SS_SENT) {
+            return response()->json(["success" => false, "message" => "Kirim kunjungannya ke SATUSEHAT terlebih dahulu."], 422);
+        }
+
+        $sender = new ResultSender();
+        $results = $medicalRecord->results()
+            ->whereNotNull("loinc_code")
+            ->where(fn ($q) => $q->whereNull("satusehat_status")->orWhere("satusehat_status", "!=", MedicalRecord::SS_SENT))
+            ->get()
+            ->map(function (MedicalRecordResult $r) use ($sender) {
+                $r->forceFill(["satusehat_status" => MedicalRecord::SS_PENDING, "satusehat_attempts" => 0])->saveQuietly();
+                return $sender->send($r->id);
+            })
+            ->filter();
+
+        if ($results->isEmpty()) {
+            return response()->json(["success" => false, "message" => "Tidak ada hasil pemeriksaan yang perlu dikirim."], 422);
+        }
+        $failed = $results->where("satusehat_status", "!=", MedicalRecord::SS_SENT);
+
+        return response()->json([
+            "success" => $failed->isEmpty(),
+            "message" => $failed->isEmpty()
+                ? "Hasil pemeriksaan terkirim ke SATUSEHAT."
+                : ($failed->first()->satusehat_error ?: "Sebagian hasil pemeriksaan gagal dikirim."),
+        ], $failed->isEmpty() ? 200 : 422);
+    }
+
+        private function cannotSend(MedicalRecord $record): ?string
     {
         if ($record->status !== "completed") {
             return "Hanya kunjungan yang sudah selesai yang bisa dikirim.";

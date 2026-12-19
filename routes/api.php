@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\PatientController;
 use App\Http\Controllers\Api\QueueController;
 use App\Http\Controllers\Api\QueueSettingController;
 use App\Http\Controllers\Api\MedicalRecordController;
+use App\Http\Controllers\Api\MedicalRecordResultController;
 use App\Http\Controllers\Api\PrescriptionController;
 use App\Http\Controllers\Api\InvoiceController;
 use App\Http\Controllers\Api\SupplierController;
@@ -290,6 +291,7 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
         Route::post("/encounters/send", [SatuSehatEncounterController::class, "sendBatch"])->middleware("throttle:20,1");
         Route::get("/encounters/{medicalRecord}/remote", [SatuSehatEncounterController::class, "remote"])->middleware("throttle:30,1");
         Route::post("/encounters/{medicalRecord}/dispense", [SatuSehatEncounterController::class, "sendDispense"])->middleware("throttle:30,1");
+        Route::post("/encounters/{medicalRecord}/results", [SatuSehatEncounterController::class, "sendResults"])->middleware("throttle:30,1");
         Route::get("/kfa", [SatuSehatController::class, "searchKfa"])->middleware("throttle:60,1");
         Route::put("/medicines/{medicine}/kfa", [SatuSehatController::class, "setMedicineKfa"]);
         Route::post("/encounters/{medicalRecord}/send", [SatuSehatEncounterController::class, "send"])->middleware("throttle:30,1");
@@ -446,6 +448,12 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
             MedicalRecordController::class,
             "addPrescription",
         ]);
+    });
+    // Hasil pemeriksaan penunjang (lab/radiologi) per layanan pada kunjungan
+    Route::middleware($CLINICAL)->group(function () {
+        Route::get("/medical-records/{medicalRecord}/results", [MedicalRecordResultController::class, "index"]);
+        Route::put("/medical-records/{medicalRecord}/results/{service}", [MedicalRecordResultController::class, "upsert"]);
+        Route::delete("/medical-records/{medicalRecord}/results/{service}", [MedicalRecordResultController::class, "destroy"]);
     });
     Route::apiResource("/medical-records", MedicalRecordController::class)
         ->only(["index", "show"])

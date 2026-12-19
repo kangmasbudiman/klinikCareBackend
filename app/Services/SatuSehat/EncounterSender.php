@@ -76,6 +76,8 @@ class EncounterSender
 
             // Resep yang obatnya sudah diserahkan kini bisa dilaporkan
             DispenseSender::queueForRecord($record);
+            // Hasil lab/radiologi yang sudah diisi kini bisa dilaporkan
+            ResultSender::queueForRecord($record);
         } catch (Throwable $e) {
             $record->forceFill([
                 "satusehat_status" => MedicalRecord::SS_FAILED,

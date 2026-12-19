@@ -106,6 +106,12 @@ class MedicalRecord extends Model
         return $this->hasMany(MedicalRecordService::class);
     }
 
+    /** Hasil pemeriksaan penunjang (lab/radiologi). */
+    public function results(): HasMany
+    {
+        return $this->hasMany(MedicalRecordResult::class);
+    }
+
     public function prescriptions(): HasMany
     {
         return $this->hasMany(Prescription::class);

@@ -4,10 +4,12 @@ namespace App\Console\Commands;
 
 use App\Models\Clinic;
 use App\Models\MedicalRecord;
+use App\Models\MedicalRecordResult;
 use App\Models\Prescription;
 use App\Models\SatuSehatSetting;
 use App\Services\SatuSehat\DispenseSender;
 use App\Services\SatuSehat\EncounterSender;
+use App\Services\SatuSehat\ResultSender;
 use App\Support\CurrentClinic;
 use Illuminate\Console\Command;
 
@@ -16,7 +18,8 @@ use Illuminate\Console\Command;
  * - kirim yang masih "pending" (mis. worker antrean tidak jalan),
  * - coba ulang yang "failed" dengan jeda makin lama (maks. 5 kali),
  * - lepaskan yang macet di "sending" (proses terhenti di tengah jalan),
- * - sama untuk penyerahan obat (MedicationDispense) per resep.
+ * - sama untuk penyerahan obat (MedicationDispense) per resep
+ *   dan hasil pemeriksaan penunjang (lab/radiologi).
  */
 class SatuSehatSendPending extends Command
 {
@@ -114,6 +117,39 @@ class SatuSehatSendPending extends Command
             if ($rx?->satusehat_status === MedicalRecord::SS_SENT) {
                 $sent++;
             } elseif ($rx) {
+                $failed++;
+            }
+        }
+
+        // Hasil pemeriksaan penunjang (lab/radiologi) yang tertunda / gagal
+        MedicalRecordResult::where("satusehat_status", MedicalRecord::SS_SENDING)
+            ->where("satusehat_queued_at", "<", now()->subMinutes(15))
+            ->toBase()
+            ->update(["satusehat_status" => MedicalRecord::SS_FAILED, "satusehat_error" => "Pengiriman terhenti di tengah jalan; akan dicoba ulang."]);
+
+        $resultSender = new ResultSender();
+        $resultCandidates = MedicalRecordResult::query()
+            ->whereHas("medicalRecord", fn ($q) => $q->where("satusehat_status", MedicalRecord::SS_SENT))
+            ->where(function ($q) {
+                $q->where("satusehat_status", MedicalRecord::SS_PENDING)
+                    ->orWhere(fn ($q) => $q->where("satusehat_status", MedicalRecord::SS_FAILED)
+                        ->where("satusehat_attempts", "<", ResultSender::MAX_AUTO_ATTEMPTS));
+            })
+            ->orderBy("id")
+            ->limit((int) $this->option("limit"))
+            ->get(["id", "satusehat_status", "satusehat_attempts", "satusehat_queued_at"]);
+
+        foreach ($resultCandidates as $candidate) {
+            if ($candidate->satusehat_status === MedicalRecord::SS_FAILED) {
+                $wait = 15 * (2 ** max(0, $candidate->satusehat_attempts - 1));
+                if ($candidate->satusehat_queued_at && $candidate->satusehat_queued_at->gt(now()->subMinutes($wait))) {
+                    continue;
+                }
+            }
+            $res = $resultSender->send($candidate->id);
+            if ($res?->satusehat_status === MedicalRecord::SS_SENT) {
+                $sent++;
+            } elseif ($res) {
                 $failed++;
             }
         }

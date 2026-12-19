@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\ServiceController;
 use App\Http\Controllers\Api\ClinicRegistrationController;
 use App\Http\Controllers\Api\IcdCodeController;
 use App\Http\Controllers\Api\SatuSehatController;
+use App\Http\Controllers\Api\SatuSehatEncounterController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\PermissionController;
 use App\Http\Controllers\Api\PatientController;
@@ -279,6 +280,9 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
         Route::post("/patients/{patient}/sync", [SatuSehatController::class, "syncPatient"]);
         Route::post("/locations/sync", [SatuSehatController::class, "syncAllLocations"]);
         Route::post("/locations/{department}/sync", [SatuSehatController::class, "syncLocation"]);
+        Route::get("/encounters", [SatuSehatEncounterController::class, "index"]);
+        Route::post("/encounters/send", [SatuSehatEncounterController::class, "sendBatch"])->middleware("throttle:20,1");
+        Route::post("/encounters/{medicalRecord}/send", [SatuSehatEncounterController::class, "send"])->middleware("throttle:30,1");
     });
 
     // Clinic Settings routes (read is above, for everyone)

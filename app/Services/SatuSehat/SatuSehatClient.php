@@ -48,14 +48,21 @@ class SatuSehatClient
         return $this->send("PUT", $path, [], $body, $action, $subject);
     }
 
+    /** Kirim Bundle transaksi FHIR ke endpoint dasar (semua entri berhasil atau tidak sama sekali). */
+    public function transaction(array $bundle, ?Model $subject = null): array
+    {
+        return $this->send("POST", "", [], $bundle, "bundle", $subject, resourceType: "Bundle");
+    }
+
     public function forgetToken(): void
     {
         Cache::forget($this->tokenCacheKey());
     }
 
-    private function send(string $method, string $path, array $query, ?array $body, string $action, ?Model $subject, bool $retried = false): array
+    private function send(string $method, string $path, array $query, ?array $body, string $action, ?Model $subject, bool $retried = false, ?string $resourceType = null): array
     {
-        $url = rtrim($this->urls["fhir_url"], "/") . "/" . ltrim($path, "/");
+        $path = ltrim($path, "/");
+        $url = rtrim($this->urls["fhir_url"], "/") . ($path === "" ? "" : "/{$path}");
         $started = microtime(true);
 
         try {
@@ -68,18 +75,18 @@ class SatuSehatClient
                 "PUT" => $request->put($url, $body),
             };
         } catch (ConnectionException $e) {
-            $this->log($method, $url, $query, $body, $action, $subject, null, $started, "Tidak dapat terhubung ke SATUSEHAT: {$e->getMessage()}");
+            $this->log($method, $url, $query, $body, $action, $subject, null, $started, "Tidak dapat terhubung ke SATUSEHAT: {$e->getMessage()}", $resourceType);
             throw new SatuSehatException("Tidak dapat terhubung ke server SATUSEHAT. Coba lagi nanti.");
         }
 
         // Token kedaluwarsa lebih cepat dari perkiraan: minta ulang sekali
         if ($response->status() === 401 && !$retried) {
             $this->forgetToken();
-            return $this->send($method, $path, $query, $body, $action, $subject, true);
+            return $this->send($method, $path, $query, $body, $action, $subject, true, $resourceType);
         }
 
         $error = $response->successful() ? null : $this->errorMessage($response);
-        $this->log($method, $url, $query, $body, $action, $subject, $response, $started, $error);
+        $this->log($method, $url, $query, $body, $action, $subject, $response, $started, $error, $resourceType);
 
         if ($error !== null) {
             throw new SatuSehatException($error, $response->status());

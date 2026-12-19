@@ -57,7 +57,16 @@ class MedicalRecord extends Model
         "temperature" => "decimal:1",
         "weight" => "decimal:2",
         "height" => "decimal:2",
+        "satusehat_resource_ids" => "array",
+        "satusehat_sent_at" => "datetime",
+        "satusehat_queued_at" => "datetime",
     ];
+
+    // Status pengiriman kunjungan ke SATUSEHAT (null = tidak dikirim)
+    public const SS_PENDING = "pending";
+    public const SS_SENDING = "sending";
+    public const SS_SENT = "sent";
+    public const SS_FAILED = "failed";
 
     protected $appends = ["blood_pressure", "bmi", "status_label"];
 

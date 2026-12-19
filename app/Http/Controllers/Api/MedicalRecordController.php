@@ -11,6 +11,7 @@ use App\Models\PrescriptionItem;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Queue;
+use App\Services\SatuSehat\EncounterSender;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -491,7 +492,15 @@ class MedicalRecordController extends Controller
 
             DB::commit();
 
-            $medicalRecord->load([
+            // Kirim kunjungan ke SATUSEHAT di latar belakang (bila integrasi aktif).
+            // Gagal mengantrekan tidak boleh menggagalkan pemeriksaan.
+            try {
+                EncounterSender::queue($medicalRecord->fresh());
+            } catch (\Throwable $e) {
+                report($e);
+            }
+
+            $medicalRecord->refresh()->load([
                 "patient",
                 "department",
                 "doctor",

@@ -87,6 +87,17 @@ class SatuSehatService
             return $department->satusehat_location_id;
         }
 
+        // Sudah pernah terdaftar (mis. ID-nya hilang saat proses terputus)? Pakai yang ada.
+        $existing = $this->client->get("Location", [
+            "identifier" => "http://sys-ids.kemkes.go.id/location/{$orgId}|{$department->code}",
+        ], "lookup", $department);
+        $id = $existing["entry"][0]["resource"]["id"] ?? null;
+
+        if ($id) {
+            $department->forceFill(["satusehat_location_id" => $id])->saveQuietly();
+            return $id;
+        }
+
         $created = $this->client->post("Location", $body, "create", $department);
         $id = $created["id"] ?? throw new SatuSehatException("SATUSEHAT tidak mengembalikan ID Location.");
         $department->forceFill(["satusehat_location_id" => $id])->saveQuietly();

@@ -148,7 +148,9 @@ class SatuSehatTest extends TestCase
         $dept = Department::forceCreate(["code" => "UMUM", "name" => "Poli Umum", "is_active" => true]);
         $this->fakeApi([
             self::STG . "/fhir-r4/v1/Location/LOC-9" => Http::response(["resourceType" => "Location", "id" => "LOC-9"]),
-            self::STG . "/fhir-r4/v1/Location" => Http::response(["resourceType" => "Location", "id" => "LOC-9"], 201),
+            self::STG . "/fhir-r4/v1/Location*" => fn(Request $r) => $r->method() === "GET"
+                ? Http::response(["resourceType" => "Bundle", "total" => 0])
+                : Http::response(["resourceType" => "Location", "id" => "LOC-9"], 201),
         ]);
 
         $this->postJson("/api/satusehat/locations/sync")->assertOk()->assertJsonPath("data.registered", 1);
@@ -161,13 +163,31 @@ class SatuSehatTest extends TestCase
         Http::assertSent(fn(Request $r) => $r->method() === "PUT" && str_ends_with($r->url(), "/Location/LOC-9"));
     }
 
+    public function test_location_already_registered_at_satusehat_is_reused_not_duplicated(): void
+    {
+        $this->configure();
+        $dept = Department::forceCreate(["code" => "ANAK", "name" => "Poli Anak", "is_active" => true]);
+        $this->fakeApi([self::STG . "/fhir-r4/v1/Location*" => Http::response([
+            "resourceType" => "Bundle", "total" => 1, "entry" => [["resource" => ["resourceType" => "Location", "id" => "LOC-OLD"]]],
+        ])]);
+
+        $this->postJson("/api/satusehat/locations/{$dept->id}/sync")->assertOk();
+
+        $this->assertSame("LOC-OLD", $dept->fresh()->satusehat_location_id);
+        Http::assertSent(fn(Request $r) => $r->method() === "GET"
+            && str_contains(urldecode($r->url()), "identifier=http://sys-ids.kemkes.go.id/location/ORG-1|ANAK"));
+        Http::assertNotSent(fn(Request $r) => $r->method() === "POST" && str_contains($r->url(), "/Location"));
+    }
+
     public function test_api_error_is_shown_and_logged(): void
     {
         $this->configure();
         $dept = Department::forceCreate(["code" => "GIGI", "name" => "Poli Gigi", "is_active" => true]);
-        $this->fakeApi([self::STG . "/fhir-r4/v1/Location" => Http::response([
-            "resourceType" => "OperationOutcome", "issue" => [["severity" => "error", "diagnostics" => "managingOrganization tidak valid"]],
-        ], 400)]);
+        $this->fakeApi([self::STG . "/fhir-r4/v1/Location*" => fn(Request $r) => $r->method() === "GET"
+            ? Http::response(["resourceType" => "Bundle", "total" => 0])
+            : Http::response([
+                "resourceType" => "OperationOutcome", "issue" => [["severity" => "error", "diagnostics" => "managingOrganization tidak valid"]],
+            ], 400)]);
 
         $this->postJson("/api/satusehat/locations/{$dept->id}/sync")->assertStatus(422)
             ->assertJsonPath("message", "SATUSEHAT menolak permintaan (400): managingOrganization tidak valid");

@@ -117,7 +117,7 @@ class ClinicSettingController extends Controller
         }
 
         // Store new logo
-        $path = $request->file('logo')->store('clinic', 'public');
+        $path = $request->file('logo')->store('clinic/' . \App\Support\CurrentClinic::id(), 'public');
         $setting->update(['logo' => $path]);
 
         return response()->json([
@@ -155,7 +155,7 @@ class ClinicSettingController extends Controller
         }
 
         // Store new favicon
-        $path = $request->file('favicon')->store('clinic', 'public');
+        $path = $request->file('favicon')->store('clinic/' . \App\Support\CurrentClinic::id(), 'public');
         $setting->update(['favicon' => $path]);
 
         return response()->json([

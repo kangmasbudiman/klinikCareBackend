@@ -22,7 +22,16 @@ return Application::configure(basePath: dirname(__DIR__))
             fn(Request $request) => $request->is("api/*") ? null : "/",
         );
 
+        // Klinik aktif per request (multi-tenant), sebelum route-model binding
+        $middleware->appendToGroup("api", \App\Http\Middleware\ResolveClinic::class);
+        $middleware->prependToPriorityList(
+            before: \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            prepend: \App\Http\Middleware\ResolveClinic::class,
+        );
+
         $middleware->alias([
+            "clinic" => \App\Http\Middleware\RequireClinic::class,
+            "platform" => \App\Http\Middleware\EnsurePlatformAdmin::class,
             "role" => \App\Http\Middleware\EnsureUserHasRole::class,
             "active" => \App\Http\Middleware\EnsureUserIsActive::class,
         ]);

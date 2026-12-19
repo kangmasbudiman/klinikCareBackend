@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToClinic;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -12,11 +13,18 @@ use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
 {
+    use BelongsToClinic;
+
     use HasApiTokens, HasFactory, Notifiable;
 
     /**
      * Get the roles for this user
      */
+    public function isPlatformAdmin(): bool
+    {
+        return $this->role === self::ROLE_PLATFORM_ADMIN && $this->clinic_id === null;
+    }
+
     public function roles(): BelongsToMany
     {
         return $this->belongsToMany(Role::class, "user_role")->withTimestamps();
@@ -133,6 +141,10 @@ class User extends Authenticatable
     const ROLE_KASIR = "kasir";
     const ROLE_PASIEN = "pasien";
     const ROLE_APOTEKER = "apoteker";
+
+    /** Pemilik aplikasi (clinic_id null). Sengaja tidak ada di ROLES,
+     *  agar admin klinik tidak bisa membuat user platform. */
+    const ROLE_PLATFORM_ADMIN = "platform_admin";
 
     const ROLES = [
         self::ROLE_SUPER_ADMIN => "Super Admin",

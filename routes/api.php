@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\MedicalLetterController;
 use App\Http\Controllers\Api\MeController;
 use App\Http\Controllers\Api\PatientAccountController;
+use App\Http\Controllers\Api\Platform\ClinicController as PlatformClinicController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -62,7 +63,7 @@ Route::post("/auth/login", [AuthController::class, "login"])->middleware(
 Route::post("/auth/activate-patient", [
     AuthController::class,
     "activatePatient",
-])->middleware("throttle:5,1");
+])->middleware(["clinic", "throttle:5,1"]);
 Route::post("/auth/forgot-password", [
     PasswordResetController::class,
     "sendCode",
@@ -182,11 +183,11 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
             PermissionController::class,
             "modules",
         ]);
-        Route::post("/permissions/bulk-create", [
-            PermissionController::class,
-            "bulkCreate",
+        // Permission bersifat global: hanya dibaca di klinik, diubah di /platform
+        Route::apiResource("/permissions", PermissionController::class)->only([
+            "index",
+            "show",
         ]);
-        Route::apiResource("/permissions", PermissionController::class);
     });
 
     // =====================
@@ -251,19 +252,11 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
             "chapters",
         ]);
     });
-    Route::middleware($ADMIN)->group(function () {
-        Route::post("/icd-codes/import", [IcdCodeController::class, "import"]);
-        Route::patch("/icd-codes/{icdCode}/toggle-status", [
-            IcdCodeController::class,
-            "toggleStatus",
-        ]);
-    });
+    // Kode ICD dipakai bersama semua klinik: klinik hanya membaca,
+    // perubahan dilakukan admin platform (lihat grup /platform).
     Route::apiResource("/icd-codes", IcdCodeController::class)
         ->only(["index", "show"])
         ->middleware($STAFF);
-    Route::apiResource("/icd-codes", IcdCodeController::class)
-        ->except(["index", "show"])
-        ->middleware($ADMIN);
 
     // Clinic Settings routes (read is above, for everyone)
     Route::middleware($ADMIN)->group(function () {
@@ -680,10 +673,27 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
 });
 
 // Public route for clinic info (no auth required)
-Route::get("/clinic-info", [ClinicSettingController::class, "publicInfo"]);
+Route::get("/clinic-info", [ClinicSettingController::class, "publicInfo"])->middleware("clinic");
+
+// =====================
+// PLATFORM (pemilik aplikasi): kelola klinik pelanggan & data global
+// =====================
+Route::prefix("platform")
+    ->middleware(["auth:sanctum", "active", "platform"])
+    ->group(function () {
+        Route::get("/clinics/stats", [PlatformClinicController::class, "stats"]);
+        Route::apiResource("/clinics", PlatformClinicController::class)->except(["destroy"]);
+
+        // Data global yang dipakai semua klinik
+        Route::post("/icd-codes/import", [IcdCodeController::class, "import"]);
+        Route::patch("/icd-codes/{icdCode}/toggle-status", [IcdCodeController::class, "toggleStatus"]);
+        Route::apiResource("/icd-codes", IcdCodeController::class)->except(["index", "show"]);
+        Route::post("/permissions/bulk-create", [PermissionController::class, "bulkCreate"]);
+        Route::apiResource("/permissions", PermissionController::class)->except(["index", "show"]);
+    });
 
 // Public routes for Kiosk (no auth required)
-Route::prefix("kiosk")->group(function () {
+Route::prefix("kiosk")->middleware("clinic")->group(function () {
     Route::get("/departments", [DepartmentController::class, "active"]);
     Route::get("/departments/{departmentId}/schedules", [
         DoctorScheduleController::class,

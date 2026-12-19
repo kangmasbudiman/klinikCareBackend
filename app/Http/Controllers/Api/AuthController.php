@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Patient;
+use App\Models\Scopes\ClinicScope;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,7 +23,10 @@ class AuthController extends Controller
             "password" => "required|string|min:6",
         ]);
 
-        $user = User::where("email", $request->email)->first();
+        // Email unik global: cari di semua klinik, abaikan klinik aktif
+        $user = User::withoutGlobalScope(ClinicScope::class)
+            ->where("email", $request->email)
+            ->first();
 
         if (!$user || !Hash::check($request->password, $user->password)) {
             throw ValidationException::withMessages([
@@ -34,6 +38,15 @@ class AuthController extends Controller
             throw ValidationException::withMessages([
                 "email" => [
                     "Akun Anda tidak aktif. Silakan hubungi administrator.",
+                ],
+            ]);
+        }
+
+        // Klinik nonaktif / langganan habis: tolak di awal dengan pesan jelas
+        if ($user->clinic_id && !$user->clinic?->canOperate()) {
+            throw ValidationException::withMessages([
+                "email" => [
+                    "Layanan klinik Anda sedang tidak aktif. Hubungi pengelola klinik.",
                 ],
             ]);
         }
@@ -231,6 +244,18 @@ class AuthController extends Controller
             "is_active" => $user->is_active,
             "departments" => $departments,
             "primary_department_id" => $primaryDepartmentId,
+            // null untuk admin platform
+            "clinic" => $user->clinic
+                ? [
+                    "id" => $user->clinic->id,
+                    "code" => $user->clinic->code,
+                    "name" => $user->clinic->name,
+                    "plan" => $user->clinic->plan,
+                    "is_active" => $user->clinic->canOperate(),
+                    "subscription_ends_at" => $user->clinic->subscription_ends_at?->toDateString(),
+                ]
+                : null,
+            "is_platform_admin" => $user->isPlatformAdmin(),
             "patient_id" =>
                 $user->role === User::ROLE_PASIEN
                     ? $user->patient()->value("id")

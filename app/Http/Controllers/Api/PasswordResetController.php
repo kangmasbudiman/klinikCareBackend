@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Scopes\ClinicScope;
 use App\Models\User;
 use App\Notifications\PasswordResetCodeNotification;
 use Illuminate\Http\JsonResponse;
@@ -30,7 +31,9 @@ class PasswordResetController extends Controller
         $validated = $request->validate(["email" => "required|email"]);
         $email = strtolower(trim($validated["email"]));
 
-        $user = User::whereRaw("LOWER(email) = ?", [$email])->first();
+        $user = User::withoutGlobalScope(ClinicScope::class)
+            ->whereRaw("LOWER(email) = ?", [$email])
+            ->first();
 
         // Same response whether or not the account exists, so this endpoint
         // cannot be used to discover which emails are registered.
@@ -64,7 +67,9 @@ class PasswordResetController extends Controller
         ]);
         $email = strtolower(trim($validated["email"]));
 
-        $user = User::whereRaw("LOWER(email) = ?", [$email])->first();
+        $user = User::withoutGlobalScope(ClinicScope::class)
+            ->whereRaw("LOWER(email) = ?", [$email])
+            ->first();
         $record = $user
             ? DB::table("password_reset_tokens")->where("email", $user->email)->first()
             : null;

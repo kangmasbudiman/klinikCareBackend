@@ -684,12 +684,20 @@ Route::prefix("platform")
         Route::get("/clinics/stats", [PlatformClinicController::class, "stats"]);
         Route::apiResource("/clinics", PlatformClinicController::class)->except(["destroy"]);
 
-        // Data global yang dipakai semua klinik
+        // Data global yang dipakai semua klinik (dikelola pusat)
+        Route::get("/icd-codes/stats", [IcdCodeController::class, "stats"]);
+        Route::get("/icd-codes/search", [IcdCodeController::class, "search"]);
+        Route::get("/icd-codes/types", [IcdCodeController::class, "types"]);
+        Route::get("/icd-codes/chapters", [IcdCodeController::class, "chapters"]);
         Route::post("/icd-codes/import", [IcdCodeController::class, "import"]);
         Route::patch("/icd-codes/{icdCode}/toggle-status", [IcdCodeController::class, "toggleStatus"]);
-        Route::apiResource("/icd-codes", IcdCodeController::class)->except(["index", "show"]);
+        Route::apiResource("/icd-codes", IcdCodeController::class);
+
+        Route::get("/permissions/stats", [PermissionController::class, "stats"]);
+        Route::get("/permissions/grouped", [PermissionController::class, "grouped"]);
+        Route::get("/permissions/modules", [PermissionController::class, "modules"]);
         Route::post("/permissions/bulk-create", [PermissionController::class, "bulkCreate"]);
-        Route::apiResource("/permissions", PermissionController::class)->except(["index", "show"]);
+        Route::apiResource("/permissions", PermissionController::class);
     });
 
 // Public routes for Kiosk (no auth required)

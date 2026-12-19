@@ -188,10 +188,12 @@ class PermissionController extends Controller
     public function destroy(Permission $permission): JsonResponse
     {
         // Check if permission is assigned to any roles
-        if ($permission->roles()->count() > 0) {
+        // Dihitung lintas klinik (admin platform tidak punya klinik aktif)
+        $rolesCount = $permission->roles()->count();
+        if ($rolesCount > 0) {
             return response()->json([
                 'success' => false,
-                'message' => 'Cannot delete permission that is assigned to roles',
+                'message' => "Hak akses ini masih dipakai oleh {$rolesCount} peran di klinik. Lepaskan dulu dari peran tersebut.",
             ], 422);
         }
 
@@ -240,7 +242,7 @@ class PermissionController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => count($created) . ' permissions created successfully',
+            'message' => count($created) . ' hak akses dibuat' . (count($created) < count($validated['actions']) ? ' (yang sudah ada dilewati)' : ''),
             'data' => $created,
         ], 201);
     }

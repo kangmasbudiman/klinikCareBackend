@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\IcdCode;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class IcdCodeController extends Controller
@@ -266,6 +267,18 @@ class IcdCodeController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Tidak dapat menghapus kode ICD yang memiliki sub-kode',
+            ], 422);
+        }
+
+        // Kode ICD dipakai bersama semua klinik: jangan hapus kode yang sudah
+        // tercatat di diagnosis klinik mana pun, cukup nonaktifkan.
+        $used = DB::table('medical_record_diagnoses')
+            ->where('icd_code', $icdCode->code)
+            ->exists();
+        if ($used) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Kode ICD ini sudah dipakai di rekam medis. Nonaktifkan saja agar tidak muncul di pilihan.',
             ], 422);
         }
 

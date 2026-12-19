@@ -257,4 +257,77 @@ class MultiTenancyTest extends TestCase
         $this->getJson("/api/platform/clinics")->assertForbidden();
         $this->postJson("/api/platform/icd-codes", ["code" => "X00"])->assertForbidden();
     }
+
+    private function platformAdmin(): User
+    {
+        CurrentClinic::run(null, fn() => (new User([
+            "name" => "Pemilik", "email" => "owner2@platform.test", "password" => "rahasia123",
+            "role" => User::ROLE_PLATFORM_ADMIN, "is_active" => true,
+        ]))->save());
+        return User::withoutGlobalScopes()->where("email", "owner2@platform.test")->first();
+    }
+
+    public function test_platform_admin_manages_global_icd_codes_and_permissions(): void
+    {
+        Sanctum::actingAs($this->platformAdmin());
+
+        // ICD: buat, baca, ubah, nonaktifkan
+        $id = $this->postJson("/api/platform/icd-codes", [
+            "code" => "Z99.9", "type" => "icd10", "name_id" => "Uji pusat",
+        ])->assertCreated()->json("data.id");
+        $this->getJson("/api/platform/icd-codes?search=Z99.9")->assertOk()->assertJsonPath("data.0.code", "Z99.9");
+        $this->getJson("/api/platform/icd-codes/stats")->assertOk();
+        $this->putJson("/api/platform/icd-codes/{$id}", [
+            "code" => "Z99.9", "type" => "icd10", "name_id" => "Uji pusat diubah",
+        ])->assertOk()->assertJsonPath("data.name_id", "Uji pusat diubah");
+        $this->patchJson("/api/platform/icd-codes/{$id}/toggle-status")->assertOk();
+
+        // Hak akses: buat, baca, hapus
+        $pid = $this->postJson("/api/platform/permissions", [
+            "name" => "laporan_uji.view", "display_name" => "Lihat Laporan Uji",
+            "module" => "laporan_uji", "action" => "view",
+        ])->assertCreated()->json("data.id");
+        $this->getJson("/api/platform/permissions/grouped")->assertOk();
+        $this->getJson("/api/platform/permissions?search=laporan_uji")->assertOk()->assertJsonPath("data.0.id", $pid);
+        $this->deleteJson("/api/platform/permissions/{$pid}")->assertOk();
+
+        // Klinik tetap bisa membaca kode buatan pusat
+        $this->app["auth"]->forgetGuards();
+        Sanctum::actingAs($this->staff());
+        $this->getJson("/api/icd-codes?search=Z99.9")->assertOk()->assertJsonPath("data.0.code", "Z99.9");
+        $this->putJson("/api/icd-codes/{$id}", ["code" => "Z99.9"])->assertStatus(405);
+    }
+
+    public function test_icd_code_used_in_any_clinic_diagnosis_cannot_be_deleted(): void
+    {
+        Sanctum::actingAs($this->platformAdmin());
+        $id = $this->postJson("/api/platform/icd-codes", [
+            "code" => "Z88.1", "type" => "icd10", "name_id" => "Dipakai",
+        ])->assertCreated()->json("data.id");
+
+        // Rekam medis palsu: cek FK ditunda sampai commit (tes di-rollback)
+        \Illuminate\Support\Facades\DB::statement("PRAGMA defer_foreign_keys = ON");
+        \Illuminate\Support\Facades\DB::table("medical_record_diagnoses")->insert([
+            "clinic_id" => $this->other->id, "medical_record_id" => 999,
+            "icd_code" => "Z88.1", "diagnosis_type" => "primary",
+        ]);
+
+        $this->deleteJson("/api/platform/icd-codes/{$id}")->assertStatus(422);
+    }
+
+    public function test_permission_used_by_a_clinic_role_cannot_be_deleted(): void
+    {
+        $permission = \App\Models\Permission::create([
+            "name" => "laporan_uji.view", "display_name" => "Lihat Laporan Uji",
+            "module" => "laporan_uji", "action" => "view",
+        ]);
+        $this->in($this->other, fn() => Role::create(["name" => "kasir_uji", "display_name" => "Kasir Uji"])
+            ->permissions()->attach($permission->id));
+
+        Sanctum::actingAs($this->platformAdmin());
+        $this->deleteJson("/api/platform/permissions/{$permission->id}")
+            ->assertStatus(422)
+            ->assertJsonPath("success", false);
+        $this->assertDatabaseHas("permissions", ["id" => $permission->id]);
+    }
 }

@@ -54,6 +54,15 @@ class SatuSehatClient
         return $this->send("POST", "", [], $bundle, "bundle", $subject, resourceType: "Bundle");
     }
 
+    /** Cari produk di Kamus Farmasi & Alat Kesehatan (KFA). */
+    public function searchKfa(string $keyword, int $size = 10): array
+    {
+        $url = rtrim($this->urls["kfa_url"] ?? "", "/") . "/products/all";
+        return $this->send("GET", $url, [
+            "page" => 1, "size" => $size, "product_type" => "farmasi", "keyword" => $keyword,
+        ], null, "kfa_search", null, resourceType: "KFA");
+    }
+
     public function forgetToken(): void
     {
         Cache::forget($this->tokenCacheKey());
@@ -61,8 +70,12 @@ class SatuSehatClient
 
     private function send(string $method, string $path, array $query, ?array $body, string $action, ?Model $subject, bool $retried = false, ?string $resourceType = null): array
     {
-        $path = ltrim($path, "/");
-        $url = rtrim($this->urls["fhir_url"], "/") . ($path === "" ? "" : "/{$path}");
+        if (str_starts_with($path, "http")) {
+            $url = $path; // alamat lengkap (mis. KFA), bukan endpoint FHIR
+        } else {
+            $path = ltrim($path, "/");
+            $url = rtrim($this->urls["fhir_url"], "/") . ($path === "" ? "" : "/{$path}");
+        }
         $started = microtime(true);
 
         try {

@@ -16,6 +16,8 @@ class Medicine extends Model
 
     protected $fillable = [
         "code",
+        "kfa_code",
+        "kfa_name",
         "name",
         "generic_name",
         "category_id",

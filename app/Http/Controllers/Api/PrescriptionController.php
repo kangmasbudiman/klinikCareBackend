@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\SatuSehat\DispenseSender;
 use App\Http\Controllers\Controller;
 use App\Models\Prescription;
 use App\Models\PrescriptionItem;
@@ -237,6 +238,15 @@ class PrescriptionController extends Controller
         $prescription->update([
             "status" => $validated["status"],
         ]);
+
+        // Obat diserahkan: laporkan ke SATUSEHAT (bila integrasi aktif)
+        if ($validated["status"] === "completed") {
+            try {
+                DispenseSender::queue($prescription->fresh());
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
 
         return response()->json([
             "success" => true,

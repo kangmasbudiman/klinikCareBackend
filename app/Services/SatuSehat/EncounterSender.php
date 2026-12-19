@@ -61,7 +61,7 @@ class EncounterSender
             return null;
         }
 
-        $record = MedicalRecord::with(["patient", "doctor", "department", "queue", "diagnoses"])->findOrFail($recordId);
+        $record = MedicalRecord::with(["patient", "doctor", "department", "queue", "diagnoses", "prescriptions.items"])->findOrFail($recordId);
 
         try {
             $ids = $this->deliver($record);
@@ -73,6 +73,9 @@ class EncounterSender
                 "satusehat_sent_at" => now(),
                 "satusehat_attempts" => $record->satusehat_attempts + 1,
             ])->saveQuietly();
+
+            // Resep yang obatnya sudah diserahkan kini bisa dilaporkan
+            DispenseSender::queueForRecord($record);
         } catch (Throwable $e) {
             $record->forceFill([
                 "satusehat_status" => MedicalRecord::SS_FAILED,
@@ -139,7 +142,11 @@ class EncounterSender
         $bundle = $builder->build();
         $response = $client->transaction($bundle, $record);
 
-        return $this->resourceIds($bundle, $response, $builder->entryKeys());
+        $ids = $this->resourceIds($bundle, $response, $builder->entryKeys());
+        if ($builder->warnings()) {
+            $ids["_warnings"] = $builder->warnings();
+        }
+        return $ids;
     }
 
     /** Petakan ID hasil ke isi bundle (urutan entri respons = urutan permintaan). */

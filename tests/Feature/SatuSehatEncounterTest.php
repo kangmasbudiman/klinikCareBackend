@@ -3,6 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\Department;
+use App\Models\IcdCode;
+use App\Models\Medicine;
+use App\Models\Prescription;
 use App\Models\MedicalRecord;
 use App\Models\Patient;
 use App\Models\Queue;
@@ -295,5 +298,132 @@ class SatuSehatEncounterTest extends TestCase
         Sanctum::actingAs(User::factory()->create(["role" => User::ROLE_ADMIN_KLINIK, "is_active" => true]));
         $this->getJson("/api/satusehat/encounters/{$record->id}/remote")->assertStatus(422);
         Http::assertNothingSent();
+    }
+
+    /** Resep 1 item (Paracetamol ber-KFA) + 1 item tanpa KFA pada rekam medis. */
+    private function prescribe(MedicalRecord $record, string $status = "pending"): Prescription
+    {
+        Medicine::forceCreate(["code" => "OB1", "name" => "Paracetamol", "unit" => "Tablet", "kfa_code" => "93019288", "kfa_name" => "Paracetamol 500 mg Tablet"]);
+        Medicine::forceCreate(["code" => "OB2", "name" => "Jamu Racik", "unit" => "Bungkus"]);
+        $rx = Prescription::create(["medical_record_id" => $record->id, "prescription_number" => "RX-1", "status" => $status]);
+        $rx->items()->create(["medicine_name" => "Paracetamol", "dosage" => "500 mg", "frequency" => "3x sehari", "quantity" => 10]);
+        $rx->items()->create(["medicine_name" => "Jamu Racik", "quantity" => 1]);
+        return $rx;
+    }
+
+    public function test_bundle_includes_procedures_and_prescriptions_with_kfa(): void
+    {
+        $this->enable();
+        $this->fakeBundleOk();
+        IcdCode::forceCreate(["code" => "89.52", "type" => "icd9cm", "name_id" => "Elektrokardiogram"]);
+        $record = $this->record([["J06.9", "ISPA"], ["89.52", "Elektrokardiogram"]]);
+        $this->prescribe($record);
+
+        $this->complete($record)->assertOk();
+
+        $record->refresh();
+        $this->assertSame(MedicalRecord::SS_SENT, $record->satusehat_status);
+        $this->assertStringContainsString("Jamu Racik", $record->satusehat_resource_ids["_warnings"][0]);
+
+        Http::assertSent(function (Request $request) {
+            if ($request->url() !== self::FHIR) {
+                return false;
+            }
+            $entries = collect($request->data()["entry"]);
+            $types = $entries->pluck("resource.resourceType")->countBy()->all();
+            $procedure = $entries->firstWhere("resource.resourceType", "Procedure")["resource"];
+            $medication = $entries->firstWhere("resource.resourceType", "Medication")["resource"];
+            $request = $entries->firstWhere("resource.resourceType", "MedicationRequest")["resource"];
+
+            return $types["Condition"] === 1 && $types["Procedure"] === 1
+                && $types["Medication"] === 1 && $types["MedicationRequest"] === 1
+                && $procedure["code"]["coding"][0]["system"] === "http://hl7.org/fhir/sid/icd-9-cm"
+                && $medication["code"]["coding"][0] === ["system" => "http://sys-ids.kemkes.go.id/kfa", "code" => "93019288", "display" => "Paracetamol 500 mg Tablet"]
+                && $request["dispenseRequest"]["quantity"]["code"] === "TAB"
+                && $request["medicationReference"]["reference"] === $entries->firstWhere("resource.resourceType", "Medication")["fullUrl"];
+        });
+    }
+
+    public function test_completed_prescription_is_reported_as_medication_dispense(): void
+    {
+        $this->enable();
+        $this->fakeBundleOk();
+        $record = $this->record();
+        $rx = $this->prescribe($record);
+        $this->complete($record)->assertOk();
+        $this->assertNull($rx->fresh()->satusehat_status, "Resep belum diserahkan: belum dilaporkan");
+
+        Sanctum::actingAs(User::factory()->create(["role" => User::ROLE_APOTEKER, "is_active" => true]));
+        $this->patchJson("/api/prescriptions/{$rx->id}/status", ["status" => "completed"])->assertOk();
+
+        $rx->refresh();
+        $this->assertSame(MedicalRecord::SS_SENT, $rx->satusehat_status);
+        $this->assertCount(1, $rx->satusehat_resource_ids);
+
+        $medicationId = $record->fresh()->satusehat_resource_ids["medication:" . $rx->items[0]->id];
+        Http::assertSent(fn (Request $r) => $r->url() === self::FHIR
+            && ($r->data()["entry"][0]["resource"]["resourceType"] ?? null) === "MedicationDispense"
+            && $r->data()["entry"][0]["resource"]["medicationReference"]["reference"] === "Medication/{$medicationId}"
+            && $r->data()["entry"][0]["resource"]["context"]["reference"] === "Encounter/encounter-0");
+    }
+
+    public function test_prescription_dispensed_before_visit_is_sent_once_the_visit_is_sent(): void
+    {
+        $this->enable();
+        $this->fakeBundleOk();
+        $record = $this->record();
+        $rx = $this->prescribe($record, "completed");
+        \App\Services\SatuSehat\DispenseSender::queue($rx);
+        $this->assertSame(MedicalRecord::SS_PENDING, $rx->fresh()->satusehat_status);
+
+        $this->complete($record)->assertOk();
+
+        $this->assertSame(MedicalRecord::SS_SENT, $rx->fresh()->satusehat_status);
+    }
+
+    public function test_kfa_codes_can_be_searched_and_saved(): void
+    {
+        $this->enable();
+        Http::fake([
+            self::STG . "/oauth2/v1/accesstoken*" => Http::response(["access_token" => "tok", "expires_in" => 3599]),
+            self::STG . "/kfa-v2/products/all*" => Http::response(["total" => 1, "items" => ["data" => [
+                ["kfa_code" => "93019288", "name" => "Paracetamol 500 mg Tablet", "dosage_form" => ["name" => "Tablet"]],
+            ]]]),
+        ]);
+        $medicine = Medicine::forceCreate(["code" => "OB1", "name" => "Paracetamol", "unit" => "Tablet"]);
+        Sanctum::actingAs(User::factory()->create(["role" => User::ROLE_ADMIN_KLINIK, "is_active" => true]));
+
+        $this->getJson("/api/satusehat/kfa?keyword=paracetamol")->assertOk()
+            ->assertJsonPath("data.0.kfa_code", "93019288")
+            ->assertJsonPath("data.0.dosage_form", "Tablet");
+        $this->putJson("/api/satusehat/medicines/{$medicine->id}/kfa", ["kfa_code" => "93019288", "kfa_name" => "Paracetamol 500 mg Tablet"])->assertOk();
+
+        $this->assertSame("93019288", $medicine->fresh()->kfa_code);
+        $this->getJson("/api/satusehat/readiness")->assertOk()->assertJsonPath("data.medicines.0.kfa_code", "93019288");
+    }
+
+    public function test_platform_overview_reports_coverage_per_clinic(): void
+    {
+        $this->enable();
+        $this->fakeBundleOk();
+        $this->complete($this->record())->assertOk();
+        $failed = $this->record([]);
+        $this->complete($failed)->assertOk();
+
+        $admin = \App\Support\CurrentClinic::run(null, function () {
+            $u = new User(["name" => "Pemilik", "email" => "owner@platform.test", "password" => "rahasia123", "role" => User::ROLE_PLATFORM_ADMIN, "is_active" => true]);
+            $u->save();
+            return $u;
+        });
+        \App\Support\CurrentClinic::set(null);
+        Sanctum::actingAs($admin);
+
+        $this->getJson("/api/platform/satusehat/overview")->assertOk()
+            ->assertJsonPath("summary.visits_completed", 2)
+            ->assertJsonPath("summary.visits_sent", 1)
+            ->assertJsonPath("data.0.visits.coverage", 50)
+            ->assertJsonPath("data.0.visits.meets_target", true)
+            ->assertJsonPath("data.0.status", "sandbox")
+            ->assertJsonPath("data.0.readiness.departments.ready", 1);
     }
 }

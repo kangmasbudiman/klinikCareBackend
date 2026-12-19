@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\MedicalRecord;
+use App\Models\Prescription;
 use App\Models\SatuSehatSetting;
+use App\Services\SatuSehat\DispenseSender;
 use App\Services\SatuSehat\EncounterSender;
 use App\Services\SatuSehat\SatuSehatClient;
 use App\Services\SatuSehat\SatuSehatException;
@@ -30,10 +32,14 @@ class SatuSehatEncounterController extends Controller
 
         $query = MedicalRecord::query()
             ->where("status", "completed")
-            ->with(["patient:id,name,medical_record_number", "doctor:id,name", "department:id,name"])
+            ->with([
+                "patient:id,name,medical_record_number", "doctor:id,name", "department:id,name",
+                "prescriptions:id,medical_record_id,status,satusehat_status,satusehat_error",
+            ])
             ->select([
                 "id", "record_number", "patient_id", "doctor_id", "department_id", "visit_date", "completed_at",
                 "satusehat_status", "satusehat_encounter_id", "satusehat_error", "satusehat_attempts", "satusehat_sent_at",
+                "satusehat_resource_ids",
             ])
             ->latest("completed_at")
             ->latest("id");
@@ -67,6 +73,9 @@ class SatuSehatEncounterController extends Controller
                 "satusehat_error" => $r->satusehat_error,
                 "satusehat_attempts" => $r->satusehat_attempts,
                 "satusehat_sent_at" => $r->satusehat_sent_at,
+                "resources" => $this->resourceCounts($r->satusehat_resource_ids ?? []),
+                "warnings" => $r->satusehat_resource_ids["_warnings"] ?? [],
+                "dispense" => $this->dispenseSummary($r),
             ])->values(),
             "meta" => [
                 "current_page" => $page->currentPage(),
@@ -163,6 +172,70 @@ class SatuSehatEncounterController extends Controller
                 "remaining" => $candidates()->where("id", ">", $lastId)->count(),
             ],
         ]);
+    }
+
+    /** Kirim ulang penyerahan obat (MedicationDispense) resep-resep kunjungan ini. */
+    public function sendDispense(MedicalRecord $medicalRecord): JsonResponse
+    {
+        if ($medicalRecord->satusehat_status !== MedicalRecord::SS_SENT) {
+            return response()->json(["success" => false, "message" => "Kirim kunjungannya ke SATUSEHAT terlebih dahulu."], 422);
+        }
+
+        $sender = new DispenseSender();
+        $results = $medicalRecord->prescriptions()
+            ->where("status", "completed")
+            ->where(fn ($q) => $q->whereNull("satusehat_status")->orWhere("satusehat_status", "!=", MedicalRecord::SS_SENT))
+            ->get()
+            ->map(function (Prescription $p) use ($sender) {
+                $p->forceFill(["satusehat_status" => MedicalRecord::SS_PENDING, "satusehat_attempts" => 0])->saveQuietly();
+                return $sender->send($p->id);
+            })
+            ->filter();
+
+        if ($results->isEmpty()) {
+            return response()->json(["success" => false, "message" => "Tidak ada penyerahan obat yang perlu dikirim."], 422);
+        }
+        $failed = $results->where("satusehat_status", "!=", MedicalRecord::SS_SENT);
+
+        return response()->json([
+            "success" => $failed->isEmpty(),
+            "message" => $failed->isEmpty()
+                ? "Penyerahan obat terkirim ke SATUSEHAT."
+                : ($failed->first()->satusehat_error ?: "Sebagian penyerahan obat gagal dikirim."),
+        ], $failed->isEmpty() ? 200 : 422);
+    }
+
+    /** Jumlah resource yang tersimpan di SATUSEHAT per jenis. */
+    private function resourceCounts(array $ids): array
+    {
+        $labels = [
+            "encounter" => "Encounter", "condition" => "Condition", "observation" => "Observation",
+            "procedure" => "Procedure", "medication_request" => "MedicationRequest",
+        ];
+        $counts = [];
+        foreach (array_keys($ids) as $key) {
+            $type = explode(":", $key)[0];
+            if (isset($labels[$type])) {
+                $counts[$labels[$type]] = ($counts[$labels[$type]] ?? 0) + 1;
+            }
+        }
+        return $counts;
+    }
+
+    /** Status penyerahan obat: hanya resep yang sudah "Selesai" di farmasi. */
+    private function dispenseSummary(MedicalRecord $record): ?array
+    {
+        $done = $record->prescriptions->where("status", "completed");
+        if ($done->isEmpty()) {
+            return null;
+        }
+        $failed = $done->firstWhere("satusehat_status", MedicalRecord::SS_FAILED);
+        return [
+            "total" => $done->count(),
+            "sent" => $done->where("satusehat_status", MedicalRecord::SS_SENT)->count(),
+            "failed" => $done->where("satusehat_status", MedicalRecord::SS_FAILED)->count(),
+            "error" => $failed?->satusehat_error,
+        ];
     }
 
     private function cannotSend(MedicalRecord $record): ?string

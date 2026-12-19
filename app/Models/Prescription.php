@@ -30,6 +30,12 @@ class Prescription extends Model
 
     protected $appends = ["status_label"];
 
+    protected $casts = [
+        "satusehat_resource_ids" => "array",
+        "satusehat_sent_at" => "datetime",
+        "satusehat_queued_at" => "datetime",
+    ];
+
     public function medicalRecord(): BelongsTo
     {
         return $this->belongsTo(MedicalRecord::class);

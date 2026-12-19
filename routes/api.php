@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\IcdCodeController;
 use App\Http\Controllers\Api\SatuSehatController;
 use App\Http\Controllers\Api\SatuSehatEncounterController;
 use App\Http\Controllers\Api\Platform\SatuSehatController as PlatformSatuSehatController;
+use App\Http\Controllers\Api\Platform\SatuSehatMonitorController as PlatformSatuSehatMonitorController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\PermissionController;
 use App\Http\Controllers\Api\PatientController;
@@ -284,6 +285,9 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
         Route::get("/encounters", [SatuSehatEncounterController::class, "index"]);
         Route::post("/encounters/send", [SatuSehatEncounterController::class, "sendBatch"])->middleware("throttle:20,1");
         Route::get("/encounters/{medicalRecord}/remote", [SatuSehatEncounterController::class, "remote"])->middleware("throttle:30,1");
+        Route::post("/encounters/{medicalRecord}/dispense", [SatuSehatEncounterController::class, "sendDispense"])->middleware("throttle:30,1");
+        Route::get("/kfa", [SatuSehatController::class, "searchKfa"])->middleware("throttle:60,1");
+        Route::put("/medicines/{medicine}/kfa", [SatuSehatController::class, "setMedicineKfa"]);
         Route::post("/encounters/{medicalRecord}/send", [SatuSehatEncounterController::class, "send"])->middleware("throttle:30,1");
     });
 
@@ -712,6 +716,8 @@ Route::prefix("platform")
     ->group(function () {
         Route::get("/clinics/stats", [PlatformClinicController::class, "stats"]);
         Route::apiResource("/clinics", PlatformClinicController::class)->except(["destroy"]);
+
+        Route::get("/satusehat/overview", [PlatformSatuSehatMonitorController::class, "overview"]);
 
         // Panel SATUSEHAT per klinik (baca saja + tes koneksi)
         Route::prefix("/clinics/{clinic}/satusehat")->group(function () {

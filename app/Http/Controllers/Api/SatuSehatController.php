@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Department;
+use App\Models\Medicine;
 use App\Models\Patient;
 use App\Models\SatuSehatLog;
 use App\Models\SatuSehatSetting;
 use App\Models\User;
+use App\Services\SatuSehat\SatuSehatClient;
 use App\Services\SatuSehat\SatuSehatException;
 use App\Services\SatuSehat\SatuSehatService;
 use Illuminate\Http\JsonResponse;
@@ -111,7 +113,50 @@ class SatuSehatController extends Controller
                 ],
                 "doctors" => $doctors,
                 "departments" => $departments,
+                "medicines" => Medicine::where("is_active", true)
+                    ->orderBy("name")
+                    ->get(["id", "code", "name", "generic_name", "unit", "kfa_code", "kfa_name"])
+                    ->map(fn (Medicine $m) => $m->only(["id", "code", "name", "generic_name", "unit", "kfa_code", "kfa_name"]))
+                    ->values(),
             ],
+        ]);
+    }
+
+    /** Cari obat di katalog KFA Kemenkes (untuk mengisi kode KFA obat klinik). */
+    public function searchKfa(Request $request): JsonResponse
+    {
+        $validated = $request->validate(["keyword" => ["required", "string", "min:3", "max:100"]]);
+
+        return $this->run(function () use ($validated) {
+            $client = new SatuSehatClient(SatuSehatSetting::current());
+            $result = $client->searchKfa($validated["keyword"], 15);
+            $items = collect($result["items"]["data"] ?? [])->map(fn ($i) => [
+                "kfa_code" => (string) ($i["kfa_code"] ?? ""),
+                "name" => $i["name"] ?? "",
+                "dosage_form" => $i["dosage_form"]["name"] ?? null,
+                "manufacturer" => $i["manufacturer"] ?? null,
+            ])->filter(fn ($i) => $i["kfa_code"] !== "")->values();
+
+            return ["message" => "{$items->count()} produk ditemukan", "data" => $items];
+        });
+    }
+
+    /** Simpan (atau hapus) kode KFA sebuah obat. */
+    public function setMedicineKfa(Request $request, Medicine $medicine): JsonResponse
+    {
+        $validated = $request->validate([
+            "kfa_code" => ["nullable", "string", "max:20", "regex:/^[0-9A-Za-z]+$/"],
+            "kfa_name" => ["nullable", "string", "max:255"],
+        ]);
+        $medicine->forceFill([
+            "kfa_code" => $validated["kfa_code"] ?: null,
+            "kfa_name" => $validated["kfa_code"] ? ($validated["kfa_name"] ?? null) : null,
+        ])->save();
+
+        return response()->json([
+            "success" => true,
+            "message" => $medicine->kfa_code ? "Kode KFA {$medicine->name} disimpan." : "Kode KFA {$medicine->name} dihapus.",
+            "data" => $medicine->only(["id", "kfa_code", "kfa_name"]),
         ]);
     }
 

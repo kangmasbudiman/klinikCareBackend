@@ -4,12 +4,14 @@ namespace App\Services\SatuSehat;
 
 use App\Models\IcdCode;
 use App\Models\MedicalRecord;
+use App\Models\Medicine;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
 /**
  * Menyusun Bundle transaksi FHIR untuk satu kunjungan rawat jalan:
- * Encounter + Condition (diagnosis ICD-10) + Observation (tanda vital).
+ * Encounter + Condition (diagnosis ICD-10) + Observation (tanda vital)
+ * + Procedure (ICD-9-CM) + Medication & MedicationRequest (resep, kode KFA).
  *
  * Referensi antar-resource memakai urn:uuid, jadi SATUSEHAT menyimpan
  * semuanya sekaligus atau menolak semuanya.
@@ -101,6 +103,60 @@ class EncounterBundleBuilder
             ]);
         }
 
+        // Tindakan (ICD-9-CM)
+        foreach ($this->procedureDiagnoses() as $procedure) {
+            $entries[] = $this->entry($this->uuid("procedure:{$procedure->id}"), "Procedure", [
+                "resourceType" => "Procedure",
+                "status" => "completed",
+                "code" => $this->concept("http://hl7.org/fhir/sid/icd-9-cm", $procedure->icd_code, $procedure->icd_name ?: $procedure->icd_code),
+                "subject" => $patientRef,
+                "encounter" => ["reference" => $encounterUrl],
+                "performedPeriod" => ["start" => $started, "end" => $finished],
+                "performer" => [["actor" => $practitionerRef]],
+            ]);
+        }
+
+        // Resep: Medication (kode KFA) + MedicationRequest per item
+        foreach ($this->prescriptionItems() as [$prescription, $item, $medicine]) {
+            $rxNumber = $prescription->prescription_number ?: "RX-{$prescription->id}";
+            $medicationUrl = $this->uuid("medication:{$item->id}");
+            $entries[] = $this->entry($medicationUrl, "Medication", [
+                "resourceType" => "Medication",
+                "meta" => ["profile" => ["https://fhir.kemkes.go.id/r4/StructureDefinition/Medication"]],
+                "identifier" => [[
+                    "system" => "http://sys-ids.kemkes.go.id/medication/{$this->organizationId}",
+                    "use" => "official",
+                    "value" => "{$rxNumber}-{$item->id}",
+                ]],
+                "code" => $this->concept(config("satusehat.kfa_system"), $medicine->kfa_code, $medicine->kfa_name ?: $medicine->name),
+                "status" => "active",
+                "extension" => [[
+                    "url" => "https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType",
+                    "valueCodeableConcept" => $this->concept("http://terminology.kemkes.go.id/CodeSystem/medication-type", "NC", "Non-compound"),
+                ]],
+            ]);
+
+            $instruction = trim(implode(" ", array_filter([$item->dosage, $item->frequency, $item->duration, $item->instructions])));
+            $entries[] = $this->entry($this->uuid("medication_request:{$item->id}"), "MedicationRequest", [
+                "resourceType" => "MedicationRequest",
+                "identifier" => [
+                    ["system" => "http://sys-ids.kemkes.go.id/prescription/{$this->organizationId}", "use" => "official", "value" => $rxNumber],
+                    ["system" => "http://sys-ids.kemkes.go.id/prescription-item/{$this->organizationId}", "use" => "official", "value" => "{$rxNumber}-{$item->id}"],
+                ],
+                "status" => "completed",
+                "intent" => "order",
+                "priority" => "routine",
+                "category" => [$this->concept("http://terminology.hl7.org/CodeSystem/medicationrequest-category", "outpatient", "Outpatient")],
+                "medicationReference" => ["reference" => $medicationUrl, "display" => $medicine->kfa_name ?: $medicine->name],
+                "subject" => $patientRef,
+                "encounter" => ["reference" => $encounterUrl],
+                "authoredOn" => $finished,
+                "requester" => $practitionerRef,
+                "dosageInstruction" => [["sequence" => 1, "text" => $instruction ?: "Sesuai petunjuk dokter"]],
+                ...$this->dispenseRequest((int) $item->quantity, $medicine->unit),
+            ]);
+        }
+
         $encounter = [
             "resourceType" => "Encounter",
             "identifier" => [[
@@ -170,7 +226,45 @@ class EncounterBundleBuilder
         return [$arrived->toIso8601String(), $started->toIso8601String(), $finished->toIso8601String()];
     }
 
-    /** Diagnosis ICD-10 saja; kode ICD-9-CM (tindakan) dikirim sebagai Procedure di tahap berikutnya. */
+    /** @var string[] Catatan data yang tidak ikut terkirim (mis. obat tanpa kode KFA). */
+    private array $warnings = [];
+
+    public function warnings(): array
+    {
+        return $this->warnings;
+    }
+
+    /** Kode ICD-9-CM pada diagnosis = tindakan (Procedure). */
+    private function procedureDiagnoses()
+    {
+        $diagnoses = $this->record->diagnoses->filter(fn ($d) => filled($d->icd_code));
+        $codes = IcdCode::query()
+            ->where("type", IcdCode::TYPE_ICD9CM)
+            ->whereIn("code", $diagnoses->pluck("icd_code"))
+            ->pluck("code")
+            ->all();
+
+        return $diagnoses->filter(fn ($d) => in_array($d->icd_code, $codes, true))->values();
+    }
+
+    /** Item resep (resep tidak dibatalkan) beserta obat masternya. */
+    private function prescriptionItems(): array
+    {
+        $rows = [];
+        foreach ($this->record->prescriptions->where("status", "!=", "cancelled") as $prescription) {
+            foreach ($prescription->items as $item) {
+                $medicine = Medicine::where("name", $item->medicine_name)->first();
+                if (!$medicine?->kfa_code) {
+                    $this->warnings[] = "Obat \"{$item->medicine_name}\" belum punya kode KFA, tidak dikirim.";
+                    continue;
+                }
+                $rows[] = [$prescription, $item, $medicine];
+            }
+        }
+        return $rows;
+    }
+
+    /** Diagnosis ICD-10 saja; kode ICD-9-CM (tindakan) dikirim sebagai Procedure. */
     private function icd10Diagnoses()
     {
         $diagnoses = $this->record->diagnoses
@@ -201,6 +295,46 @@ class EncounterBundleBuilder
             "resource" => $resource,
             "request" => ["method" => "POST", "url" => $type],
         ];
+    }
+
+    /** Bentuk sediaan (HL7 v3 orderableDrugForm) dari satuan obat master. */
+    private const DRUG_FORMS = [
+        "tablet" => ["TAB", "Tablet"],
+        "tab" => ["TAB", "Tablet"],
+        "kaplet" => ["TAB", "Tablet"],
+        "kapsul" => ["CAP", "Capsule"],
+        "capsule" => ["CAP", "Capsule"],
+        "sirup" => ["SYRUP", "Syrup"],
+        "syrup" => ["SYRUP", "Syrup"],
+        "salep" => ["OINT", "Ointment"],
+        "krim" => ["CRM", "Cream"],
+        "cream" => ["CRM", "Cream"],
+        "suppositoria" => ["SUPP", "Suppository"],
+        "suspensi" => ["SUSP", "Suspension"],
+        "injeksi" => ["INJ", "Injection"],
+        "ampul" => ["INJ", "Injection"],
+        "vial" => ["INJ", "Injection"],
+    ];
+
+    /** Jumlah obat diminta; hanya dikirim bila satuannya bisa dipetakan ke kode resmi. */
+    public static function quantity(int $quantity, ?string $unit): ?array
+    {
+        $form = self::DRUG_FORMS[strtolower(trim((string) $unit))] ?? null;
+        if (!$form || $quantity <= 0) {
+            return null;
+        }
+        return [
+            "value" => $quantity,
+            "unit" => $form[0],
+            "system" => "http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm",
+            "code" => $form[0],
+        ];
+    }
+
+    private function dispenseRequest(int $quantity, ?string $unit): array
+    {
+        $q = self::quantity($quantity, $unit);
+        return $q ? ["dispenseRequest" => ["quantity" => $q]] : [];
     }
 
     private function concept(string $system, string $code, string $display): array

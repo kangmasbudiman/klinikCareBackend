@@ -190,6 +190,8 @@ class ServiceController extends Controller
                 "is_active" => ["boolean"],
                 "requires_appointment" => ["boolean"],
                 "icon" => ["nullable", "string", "max:50"],
+                "loinc_code" => ["nullable", "string", "max:20", "regex:/^\d{1,7}-\d$/"],
+                "loinc_display" => ["nullable", "string", "max:255"],
                 "color" => [
                     "nullable",
                     "string",
@@ -264,6 +266,8 @@ class ServiceController extends Controller
                 "is_active" => ["boolean"],
                 "requires_appointment" => ["boolean"],
                 "icon" => ["nullable", "string", "max:50"],
+                "loinc_code" => ["nullable", "string", "max:20", "regex:/^\d{1,7}-\d$/"],
+                "loinc_display" => ["nullable", "string", "max:255"],
                 "color" => [
                     "nullable",
                     "string",

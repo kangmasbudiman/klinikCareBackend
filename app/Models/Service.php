@@ -73,6 +73,8 @@ class Service extends Model
         'name',
         'description',
         'category',
+        'loinc_code',
+        'loinc_display',
         'department_id',
         'base_price',
         'doctor_fee',

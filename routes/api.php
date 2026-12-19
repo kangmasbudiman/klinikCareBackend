@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\ClinicSettingController;
 use App\Http\Controllers\Api\ServiceController;
 use App\Http\Controllers\Api\ClinicRegistrationController;
 use App\Http\Controllers\Api\IcdCodeController;
+use App\Http\Controllers\Api\LoincCodeController;
 use App\Http\Controllers\Api\SatuSehatController;
 use App\Http\Controllers\Api\SatuSehatEncounterController;
 use App\Http\Controllers\Api\Platform\SatuSehatController as PlatformSatuSehatController;
@@ -263,6 +264,9 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
             "chapters",
         ]);
     });
+    // Rekomendasi kode LOINC untuk layanan laboratorium/radiologi
+    Route::get("/loinc-codes/search", [LoincCodeController::class, "search"])->middleware($STAFF);
+
     // Kode ICD dipakai bersama semua klinik: klinik hanya membaca,
     // perubahan dilakukan admin platform (lihat grup /platform).
     Route::apiResource("/icd-codes", IcdCodeController::class)
@@ -511,6 +515,9 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
         ]);
         Route::get("/medicines/units", [MedicineController::class, "units"]);
     });
+    // Rekomendasi kode KFA saat mengetik nama obat (sebelum /medicines/{medicine})
+    Route::get("/medicines/kfa-search", [SatuSehatController::class, "searchKfa"])
+        ->middleware([$PHARMACY, "throttle:60,1"]);
     Route::apiResource("/medicines", MedicineController::class)
         ->only(["index", "show"])
         ->middleware($STAFF);

@@ -228,7 +228,12 @@ class MedicineController extends Controller
             "description" => ["nullable", "string"],
             "requires_prescription" => ["nullable", "boolean"],
             "is_active" => ["nullable", "boolean"],
+            "kfa_code" => ["nullable", "string", "max:20", "regex:/^[0-9A-Za-z]+$/"],
+            "kfa_name" => ["nullable", "string", "max:255"],
         ]);
+        if (array_key_exists("kfa_code", $validated) && empty($validated["kfa_code"])) {
+            $validated["kfa_name"] = null;
+        }
 
         // Generate code if not provided
         if (empty($validated["code"])) {
@@ -320,7 +325,12 @@ class MedicineController extends Controller
             "description" => ["nullable", "string"],
             "requires_prescription" => ["nullable", "boolean"],
             "is_active" => ["nullable", "boolean"],
+            "kfa_code" => ["nullable", "string", "max:20", "regex:/^[0-9A-Za-z]+$/"],
+            "kfa_name" => ["nullable", "string", "max:255"],
         ]);
+        if (array_key_exists("kfa_code", $validated) && empty($validated["kfa_code"])) {
+            $validated["kfa_name"] = null;
+        }
 
         $medicine->update($validated);
         $medicine->load("category");

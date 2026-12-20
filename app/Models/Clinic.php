@@ -11,11 +11,22 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  */
 class Clinic extends Model
 {
+    // Paket: Perintis Rp199rb (10 klinik pertama, harga dikunci 12 bulan),
+    // Klinik Rp249rb/bln, Klinik Plus Rp499rb/bln. Kunci basic/pro dipertahankan
+    // agar data lama tetap valid.
     public const PLAN_TRIAL = "trial";
+    public const PLAN_PERINTIS = "perintis";
     public const PLAN_BASIC = "basic";
     public const PLAN_PRO = "pro";
 
-    public const PLANS = [self::PLAN_TRIAL, self::PLAN_BASIC, self::PLAN_PRO];
+    public const PLANS = [self::PLAN_TRIAL, self::PLAN_PERINTIS, self::PLAN_BASIC, self::PLAN_PRO];
+
+    public const PLAN_LABELS = [
+        self::PLAN_TRIAL => "Trial",
+        self::PLAN_PERINTIS => "Perintis",
+        self::PLAN_BASIC => "Klinik",
+        self::PLAN_PRO => "Klinik Plus",
+    ];
 
     public const VIA_PLATFORM = "platform";
     public const VIA_SELF_SIGNUP = "self_signup";

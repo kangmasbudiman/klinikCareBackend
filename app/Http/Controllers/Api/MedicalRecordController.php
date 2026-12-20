@@ -91,18 +91,33 @@ class MedicalRecordController extends Controller
     {
         $departmentId = $request->get("department_id");
 
-        // Get queues that are in_service but don't have medical record yet
-        // Tanpa batas tanggal: pasien yang sudah dipanggil kemarin tapi belum
-        // diperiksa tetap muncul (frontend menandai tanggalnya).
+        // Antrian yang belum punya rekam medis:
+        // - in_service (tanpa batas tanggal: yang sudah dimulai kemarin tetap muncul,
+        //   frontend menandai tanggalnya)
+        // - waiting/called hari ini, agar dokter bisa langsung "Panggil & Periksa"
+        //   tanpa menunggu petugas antrian.
         $query = Queue::with(["patient", "department"])
-            ->where("status", "in_service")
-            ->whereDoesntHave("medicalRecord");
+            ->whereDoesntHave("medicalRecord")
+            ->where(function ($q) {
+                $q->where("status", "in_service")->orWhere(function ($q) {
+                    $q->whereIn("status", ["waiting", "called"])->where(
+                        "queue_date",
+                        now()->toDateString(),
+                    );
+                });
+            });
 
         if ($departmentId) {
             $query->where("department_id", $departmentId);
         }
 
-        $waiting = $query->orderBy("started_at", "asc")->get();
+        $waiting = $query
+            ->orderByRaw(
+                "CASE status WHEN 'in_service' THEN 0 WHEN 'called' THEN 1 ELSE 2 END",
+            )
+            ->orderBy("queue_date", "asc")
+            ->orderBy("queue_number", "asc")
+            ->get();
 
         // Also get medical records that are in_progress
         $inProgressQuery = MedicalRecord::with([
@@ -161,8 +176,10 @@ class MedicalRecordController extends Controller
             )
             ->value("avg_time");
 
-        // Get waiting count from queues
-        $waitingQuery = Queue::today()->where("status", "in_service");
+        // Pasien menunggu diperiksa: antrian hari ini yang belum punya rekam medis
+        $waitingQuery = Queue::today()
+            ->whereIn("status", ["waiting", "called", "in_service"])
+            ->whereDoesntHave("medicalRecord");
         if ($departmentId) {
             $waitingQuery->where("department_id", $departmentId);
         }
@@ -222,8 +239,32 @@ class MedicalRecordController extends Controller
             );
         }
 
+        if (!in_array($queue->status, ["waiting", "called", "skipped", "in_service"], true)) {
+            return response()->json(
+                [
+                    "success" => false,
+                    "message" =>
+                        "Antrian tidak dapat diperiksa (status: " .
+                        $queue->status_label .
+                        ")",
+                ],
+                422,
+            );
+        }
+
         DB::beginTransaction();
         try {
+            // Dokter memanggil langsung dari layar pemeriksaan: panggil + mulai
+            // layani sekaligus, tanpa harus lewat halaman antrian.
+            if ($queue->status !== "in_service") {
+                $queue->update([
+                    "status" => "in_service",
+                    "called_at" => $queue->called_at ?? now(),
+                    "started_at" => now(),
+                    "served_by" => $queue->served_by ?? auth()->id(),
+                ]);
+            }
+
             $medicalRecord = MedicalRecord::create([
                 "record_number" => MedicalRecord::generateRecordNumber(),
                 "queue_id" => $queue->id,

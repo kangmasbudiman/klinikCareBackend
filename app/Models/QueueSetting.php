@@ -66,4 +66,27 @@ class QueueSetting extends Model
     {
         return $query->where('is_active', true);
     }
+
+    /**
+     * Pengaturan antrian bawaan untuk poli yang belum diatur: aktif, kuota 100,
+     * prefix huruf dari nama poli yang belum dipakai poli lain.
+     */
+    public static function createDefaultFor(Department $department): self
+    {
+        $used = static::pluck("prefix")->map(fn ($p) => strtoupper($p))->all();
+        $name = preg_replace('/^(poli(klinik)?|klinik|unit|ruang)\s+/i', "", trim($department->name));
+        $candidates = array_merge(
+            str_split(strtoupper(preg_replace('/[^A-Za-z]/', "", $name . $department->code))),
+            range("A", "Z"),
+        );
+        $prefix = collect($candidates)->first(fn ($c) => !in_array($c, $used, true)) ?? "Q";
+
+        return static::create([
+            "department_id" => $department->id,
+            "prefix" => $prefix,
+            "daily_quota" => 100,
+            "start_number" => 1,
+            "is_active" => true,
+        ]);
+    }
 }

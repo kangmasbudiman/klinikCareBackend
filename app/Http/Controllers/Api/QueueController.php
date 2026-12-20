@@ -242,6 +242,7 @@ class QueueController extends Controller
         // Public kiosk: never trust a patient id from an anonymous caller.
         // Logged-in patients use POST /api/me/queues instead.
         $request->replace($request->except("patient_id"));
+        $request->attributes->set("kiosk", true);
 
         return $this->take($request);
     }
@@ -260,6 +261,14 @@ class QueueController extends Controller
             "department_id",
             $validated["department_id"],
         )->first();
+
+        // Petugas tidak perlu mengatur antrian per poli dulu: buat pengaturan
+        // bawaan saat pertama kali dipakai. Kios publik tetap butuh pengaturan aktif.
+        if (!$setting && !$request->attributes->get("kiosk")) {
+            $setting = QueueSetting::createDefaultFor(
+                Department::findOrFail($validated["department_id"]),
+            );
+        }
 
         if (!$setting) {
             return response()->json(

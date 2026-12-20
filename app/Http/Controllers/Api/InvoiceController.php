@@ -20,6 +20,7 @@ class InvoiceController extends Controller
         $query = Invoice::with([
             "patient",
             "medicalRecord.department",
+            "admission.doctor:id,name",
             "cashier",
             "items",
         ]);
@@ -287,6 +288,7 @@ class InvoiceController extends Controller
             "patient",
             "medicalRecord.department",
             "medicalRecord.doctor",
+            "admission.doctor:id,name",
             "cashier",
             "items",
         ]);
@@ -346,6 +348,7 @@ class InvoiceController extends Controller
         $invoice->load([
             "patient",
             "medicalRecord.department",
+            "admission.doctor:id,name",
             "cashier",
             "items",
         ]);
@@ -367,6 +370,7 @@ class InvoiceController extends Controller
             "medicalRecord.department",
             "medicalRecord.doctor",
             "medicalRecord.diagnoses",
+            "admission.doctor:id,name",
             "cashier",
             "items",
         ]);

@@ -61,7 +61,7 @@ class Clinic extends Model
         "antrian_mandiri" => ["label" => "Anjungan & Layar Antrian", "available" => true],
         "satusehat" => ["label" => "Integrasi SATUSEHAT", "available" => true],
         "surat_medis" => ["label" => "Surat Medis", "available" => true],
-        "rawat_inap" => ["label" => "Rawat Inap", "available" => false],
+        "rawat_inap" => ["label" => "Rawat Inap", "available" => true],
         "kecantikan" => ["label" => "Perawatan Kecantikan", "available" => false],
         "gigi" => ["label" => "Odontogram Gigi", "available" => false],
         "bpjs" => ["label" => "BPJS (PCare)", "available" => false],

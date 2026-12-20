@@ -6,6 +6,8 @@ use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\DepartmentController;
 use App\Http\Controllers\Api\ClinicSettingController;
 use App\Http\Controllers\Api\OnboardingController;
+use App\Http\Controllers\Api\Inpatient\AdmissionController;
+use App\Http\Controllers\Api\Inpatient\InpatientRoomController;
 use App\Http\Controllers\Api\ClinicModuleController;
 use App\Http\Controllers\Api\ServiceController;
 use App\Http\Controllers\Api\ClinicRegistrationController;
@@ -727,6 +729,36 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
     Route::apiResource("/medical-letters", MedicalLetterController::class)
         ->except(["index", "show"])
         ->middleware([$DOCTOR, "module:surat_medis"]);
+
+    // =====================
+    // RAWAT INAP (modul rawat_inap)
+    // =====================
+    Route::prefix("inpatient")->group(function () use ($STAFF, $CLINICAL, $ADMIN, $CASHIER) {
+        Route::middleware([$STAFF, "module:rawat_inap"])->group(function () {
+            Route::get("/rooms", [InpatientRoomController::class, "index"]);
+            Route::get("/admissions", [AdmissionController::class, "index"]);
+            Route::get("/admissions/{admission}", [AdmissionController::class, "show"]);
+        });
+        Route::middleware([$CLINICAL, "module:rawat_inap"])->group(function () {
+            Route::patch("/beds/{bed}/status", [InpatientRoomController::class, "updateBedStatus"]);
+            Route::post("/admissions", [AdmissionController::class, "store"]);
+            Route::post("/admissions/{admission}/transfer", [AdmissionController::class, "transfer"]);
+            Route::post("/admissions/{admission}/notes", [AdmissionController::class, "addNote"]);
+            Route::post("/admissions/{admission}/charges", [AdmissionController::class, "addCharge"]);
+            Route::delete("/admissions/{admission}/charges/{charge}", [AdmissionController::class, "removeCharge"]);
+            Route::post("/admissions/{admission}/discharge", [AdmissionController::class, "discharge"]);
+        });
+        Route::middleware([$ADMIN, "module:rawat_inap"])->group(function () {
+            Route::post("/rooms", [InpatientRoomController::class, "store"]);
+            Route::put("/rooms/{room}", [InpatientRoomController::class, "update"]);
+            Route::delete("/rooms/{room}", [InpatientRoomController::class, "destroy"]);
+            Route::post("/rooms/{room}/beds", [InpatientRoomController::class, "addBed"]);
+            Route::delete("/beds/{bed}", [InpatientRoomController::class, "destroyBed"]);
+            Route::post("/admissions/{admission}/cancel", [AdmissionController::class, "cancel"]);
+        });
+        Route::get("/invoices/unpaid", [AdmissionController::class, "unpaidInvoices"])
+            ->middleware([$CASHIER, "module:rawat_inap"]);
+    });
 });
 
 // Public route for clinic info (no auth required)

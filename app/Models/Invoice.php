@@ -17,6 +17,7 @@ class Invoice extends Model
     protected $fillable = [
         "invoice_number",
         "medical_record_id",
+        "admission_id",
         "patient_id",
         "subtotal",
         "discount_amount",
@@ -62,6 +63,12 @@ class Invoice extends Model
     public function medicalRecord(): BelongsTo
     {
         return $this->belongsTo(MedicalRecord::class);
+    }
+
+    /** Tagihan rawat inap (medical_record_id kosong). */
+    public function admission(): BelongsTo
+    {
+        return $this->belongsTo(Admission::class);
     }
 
     public function patient(): BelongsTo

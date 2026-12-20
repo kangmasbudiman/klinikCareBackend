@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\DepartmentController;
 use App\Http\Controllers\Api\ClinicSettingController;
+use App\Http\Controllers\Api\OnboardingController;
 use App\Http\Controllers\Api\ServiceController;
 use App\Http\Controllers\Api\ClinicRegistrationController;
 use App\Http\Controllers\Api\IcdCodeController;
@@ -299,6 +300,7 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
 
     // Clinic Settings routes (read is above, for everyone)
     Route::middleware($ADMIN)->group(function () {
+        Route::get("/onboarding", [OnboardingController::class, "show"]);
         Route::put("/clinic-settings", [
             ClinicSettingController::class,
             "update",

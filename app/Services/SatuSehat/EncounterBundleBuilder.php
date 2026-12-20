@@ -253,7 +253,7 @@ class EncounterBundleBuilder
         $rows = [];
         foreach ($this->record->prescriptions->where("status", "!=", "cancelled") as $prescription) {
             foreach ($prescription->items as $item) {
-                $medicine = Medicine::where("name", $item->medicine_name)->first();
+                $medicine = $item->medicine ?? Medicine::where("name", $item->medicine_name)->first();
                 if (!$medicine?->kfa_code) {
                     $this->warnings[] = "Obat \"{$item->medicine_name}\" belum punya kode KFA, tidak dikirim.";
                     continue;

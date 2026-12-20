@@ -6,7 +6,9 @@ use App\Services\SatuSehat\DispenseSender;
 use App\Http\Controllers\Controller;
 use App\Models\Prescription;
 use App\Models\PrescriptionItem;
+use App\Support\CurrentClinic;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 
@@ -72,16 +74,13 @@ class PrescriptionController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            "medical_record_id" => ["required", "exists:medical_records,id"],
+            "medical_record_id" => [
+                "required",
+                Rule::exists("medical_records", "id")->where("clinic_id", CurrentClinic::id()),
+            ],
             "notes" => ["nullable", "string"],
             "items" => ["required", "array", "min:1"],
-            "items.*.medicine_name" => ["required", "string"],
-            "items.*.dosage" => ["nullable", "string", "max:100"],
-            "items.*.frequency" => ["nullable", "string", "max:100"],
-            "items.*.duration" => ["nullable", "string", "max:100"],
-            "items.*.quantity" => ["nullable", "integer", "min:1"],
-            "items.*.instructions" => ["nullable", "string"],
-            "items.*.notes" => ["nullable", "string"],
+            ...PrescriptionItem::rules(),
         ]);
 
         DB::beginTransaction();
@@ -94,16 +93,7 @@ class PrescriptionController extends Controller
             ]);
 
             foreach ($validated["items"] as $item) {
-                PrescriptionItem::create([
-                    "prescription_id" => $prescription->id,
-                    "medicine_name" => $item["medicine_name"],
-                    "dosage" => $item["dosage"] ?? null,
-                    "frequency" => $item["frequency"] ?? null,
-                    "duration" => $item["duration"] ?? null,
-                    "quantity" => $item["quantity"] ?? 1,
-                    "instructions" => $item["instructions"] ?? null,
-                    "notes" => $item["notes"] ?? null,
-                ]);
+                PrescriptionItem::createFor($prescription, $item);
             }
 
             DB::commit();
@@ -168,13 +158,7 @@ class PrescriptionController extends Controller
         $validated = $request->validate([
             "notes" => ["nullable", "string"],
             "items" => ["nullable", "array"],
-            "items.*.medicine_name" => ["required_with:items", "string"],
-            "items.*.dosage" => ["nullable", "string", "max:100"],
-            "items.*.frequency" => ["nullable", "string", "max:100"],
-            "items.*.duration" => ["nullable", "string", "max:100"],
-            "items.*.quantity" => ["nullable", "integer", "min:1"],
-            "items.*.instructions" => ["nullable", "string"],
-            "items.*.notes" => ["nullable", "string"],
+            ...PrescriptionItem::rules(),
         ]);
 
         DB::beginTransaction();
@@ -187,16 +171,7 @@ class PrescriptionController extends Controller
                 $prescription->items()->delete();
 
                 foreach ($validated["items"] as $item) {
-                    PrescriptionItem::create([
-                        "prescription_id" => $prescription->id,
-                        "medicine_name" => $item["medicine_name"],
-                        "dosage" => $item["dosage"] ?? null,
-                        "frequency" => $item["frequency"] ?? null,
-                        "duration" => $item["duration"] ?? null,
-                        "quantity" => $item["quantity"] ?? 1,
-                        "instructions" => $item["instructions"] ?? null,
-                        "notes" => $item["notes"] ?? null,
-                    ]);
+                    PrescriptionItem::createFor($prescription, $item);
                 }
             }
 
@@ -235,9 +210,20 @@ class PrescriptionController extends Controller
             ],
         ]);
 
-        $prescription->update([
-            "status" => $validated["status"],
-        ]);
+        $from = $prescription->status;
+        $to = $validated["status"];
+        $userId = $request->user()->id;
+        $unlinked = [];
+
+        DB::transaction(function () use ($prescription, $from, $to, $userId, &$unlinked) {
+            // Obat diserahkan -> stok keluar; status ditarik mundur -> stok kembali.
+            if ($to === "completed" && $from !== "completed") {
+                $unlinked = $prescription->dispenseStock($userId);
+            } elseif ($from === "completed" && $to !== "completed") {
+                $prescription->restoreStock($userId, "Status resep {$prescription->prescription_number} diubah ke {$to}");
+            }
+            $prescription->update(["status" => $to]);
+        });
 
         // Obat diserahkan: laporkan ke SATUSEHAT (bila integrasi aktif)
         if ($validated["status"] === "completed") {
@@ -252,6 +238,8 @@ class PrescriptionController extends Controller
             "success" => true,
             "message" => "Status resep berhasil diperbarui",
             "data" => $prescription,
+            // Obat racikan/bebas yang tidak tertaut master obat -> stok tidak dipotong.
+            "unlinked_items" => $unlinked,
         ]);
     }
 

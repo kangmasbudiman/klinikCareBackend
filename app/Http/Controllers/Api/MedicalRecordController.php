@@ -554,11 +554,14 @@ class MedicalRecordController extends Controller
         }
 
         // Add medicines from prescriptions to invoice
-        $prescriptions = $medicalRecord->prescriptions()->with("items")->get();
+        $prescriptions = $medicalRecord->prescriptions()
+            ->where("status", "!=", "cancelled")
+            ->with("items.medicine")
+            ->get();
         foreach ($prescriptions as $prescription) {
             foreach ($prescription->items as $item) {
-                // Try to find medicine price from medicines table
-                $medicine = \App\Models\Medicine::where(
+                // Harga dari master obat (tautan medicine_id, atau nama yang sama)
+                $medicine = $item->medicine ?? \App\Models\Medicine::where(
                     "name",
                     $item->medicine_name,
                 )->first();
@@ -661,7 +664,10 @@ class MedicalRecordController extends Controller
     }
 
     /**
-     * Add prescription to medical record
+     * Simpan resep kunjungan ini. Satu kunjungan = satu resep: halaman
+     * pemeriksaan mengirim seluruh daftar obat setiap kali disimpan, jadi
+     * resep yang belum diserahkan diganti isinya (bukan ditambah resep baru,
+     * yang dulu membuat obat tertagih ganda).
      */
     public function addPrescription(
         Request $request,
@@ -670,59 +676,77 @@ class MedicalRecordController extends Controller
         $validated = $request->validate([
             "notes" => ["nullable", "string"],
             "items" => ["required", "array", "min:1"],
-            "items.*.medicine_name" => ["required", "string"],
-            "items.*.dosage" => ["nullable", "string", "max:100"],
-            "items.*.frequency" => ["nullable", "string", "max:100"],
-            "items.*.duration" => ["nullable", "string", "max:100"],
-            "items.*.quantity" => ["nullable", "integer", "min:1"],
-            "items.*.instructions" => ["nullable", "string"],
-            "items.*.notes" => ["nullable", "string"],
+            ...PrescriptionItem::rules(),
         ]);
 
-        DB::beginTransaction();
-        try {
-            $prescription = Prescription::create([
-                "medical_record_id" => $medicalRecord->id,
-                "prescription_number" => Prescription::generatePrescriptionNumber(),
-                "notes" => $validated["notes"] ?? null,
-                "status" => "pending",
-            ]);
+        $existing = $medicalRecord->prescriptions()
+            ->where("status", "!=", "cancelled")
+            ->with("items")
+            ->orderByDesc("id")
+            ->get();
 
-            foreach ($validated["items"] as $item) {
-                PrescriptionItem::create([
-                    "prescription_id" => $prescription->id,
-                    "medicine_name" => $item["medicine_name"],
-                    "dosage" => $item["dosage"] ?? null,
-                    "frequency" => $item["frequency"] ?? null,
-                    "duration" => $item["duration"] ?? null,
-                    "quantity" => $item["quantity"] ?? 1,
-                    "instructions" => $item["instructions"] ?? null,
-                    "notes" => $item["notes"] ?? null,
+        // Sudah diserahkan apotek: hanya boleh bila isinya tidak berubah.
+        $completed = $existing->firstWhere("status", "completed");
+        if ($completed) {
+            if ($this->sameItems($completed, $validated["items"])) {
+                return response()->json([
+                    "success" => true,
+                    "message" => "Resep tidak berubah",
+                    "data" => $completed,
                 ]);
             }
 
-            DB::commit();
-
-            $prescription->load("items");
-
-            return response()->json(
-                [
-                    "success" => true,
-                    "message" => "Resep berhasil ditambahkan",
-                    "data" => $prescription,
-                ],
-                201,
-            );
-        } catch (\Exception $e) {
-            DB::rollBack();
-            return response()->json(
-                [
-                    "success" => false,
-                    "message" => "Gagal menambahkan resep: " . $e->getMessage(),
-                ],
-                500,
-            );
+            return response()->json([
+                "success" => false,
+                "message" => "Resep sudah diserahkan apotek dan tidak dapat diubah. Minta apotek membatalkan penyerahan terlebih dahulu.",
+            ], 422);
         }
+
+        $prescription = DB::transaction(function () use ($medicalRecord, $existing, $validated) {
+            $prescription = $existing->first();
+            // Salinan ganda dari versi lama halaman pemeriksaan ikut dibersihkan.
+            $existing->slice(1)->each(fn (Prescription $p) => $p->delete());
+
+            if ($prescription) {
+                $prescription->items()->delete();
+                $prescription->update(["notes" => $validated["notes"] ?? $prescription->notes]);
+            } else {
+                $prescription = Prescription::create([
+                    "medical_record_id" => $medicalRecord->id,
+                    "prescription_number" => Prescription::generatePrescriptionNumber(),
+                    "notes" => $validated["notes"] ?? null,
+                    "status" => "pending",
+                ]);
+            }
+
+            foreach ($validated["items"] as $item) {
+                PrescriptionItem::createFor($prescription, $item);
+            }
+
+            return $prescription;
+        });
+
+        return response()->json([
+            "success" => true,
+            "message" => "Resep berhasil disimpan",
+            "data" => $prescription->load("items"),
+        ], $prescription->wasRecentlyCreated ? 201 : 200);
+    }
+
+    /** Apakah daftar obat yang dikirim sama dengan isi resep. */
+    private function sameItems(Prescription $prescription, array $items): bool
+    {
+        $key = fn ($name, $qty, $dosage, $frequency) => implode("|", [
+            mb_strtolower(trim((string) $name)), (int) ($qty ?? 1), trim((string) $dosage), trim((string) $frequency),
+        ]);
+        $current = $prescription->items
+            ->map(fn ($i) => $key($i->medicine_name, $i->quantity, $i->dosage, $i->frequency))
+            ->sort()->values()->all();
+        $incoming = collect($items)
+            ->map(fn ($i) => $key($i["medicine_name"], $i["quantity"] ?? 1, $i["dosage"] ?? "", $i["frequency"] ?? ""))
+            ->sort()->values()->all();
+
+        return $current === $incoming;
     }
 
     /**

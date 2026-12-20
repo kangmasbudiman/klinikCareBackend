@@ -127,7 +127,7 @@ class DispenseSender
             if (!$medicationId || !$requestId) {
                 continue; // obat tanpa KFA tidak ikut di kunjungan, jadi tidak bisa diserahkan
             }
-            $medicine = Medicine::where("name", $item->medicine_name)->first();
+            $medicine = $item->medicine ?? Medicine::where("name", $item->medicine_name)->first();
             $quantity = EncounterBundleBuilder::quantity((int) $item->quantity, $medicine?->unit);
             $instruction = trim(implode(" ", array_filter([$item->dosage, $item->frequency, $item->duration, $item->instructions])));
 

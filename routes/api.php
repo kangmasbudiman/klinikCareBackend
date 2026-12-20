@@ -799,6 +799,9 @@ Route::prefix("platform")
         Route::get("/clinics/stats", [PlatformClinicController::class, "stats"]);
         Route::apiResource("/clinics", PlatformClinicController::class)->except(["destroy"]);
 
+        Route::get("/plan-modules", [\App\Http\Controllers\Api\Platform\PlanModuleController::class, "show"]);
+        Route::put("/plan-modules", [\App\Http\Controllers\Api\Platform\PlanModuleController::class, "update"]);
+
         Route::get("/satusehat/overview", [PlatformSatuSehatMonitorController::class, "overview"]);
 
         // Panel SATUSEHAT per klinik (baca saja + tes koneksi)

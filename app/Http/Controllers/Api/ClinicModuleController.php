@@ -11,8 +11,9 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /**
- * Jenis klinik & modul fitur yang aktif. Diatur admin klinik sendiri
- * (dan admin platform lewat /platform/clinics).
+ * Jenis klinik & modul fitur yang aktif. Admin klinik hanya bisa menyalakan/
+ * mematikan modul yang termasuk paket langganannya (+ add-on); menambah hak
+ * modul hanya lewat admin platform (/platform/clinics, /platform/plans).
  */
 class ClinicModuleController extends Controller
 {
@@ -24,11 +25,25 @@ class ClinicModuleController extends Controller
     public function update(Request $request): JsonResponse
     {
         $clinic = CurrentClinic::get();
-        self::apply($clinic, self::validated($request));
+        $data = self::validated($request);
+
+        $dropped = [];
+        if (array_key_exists("modules", $data)) {
+            $entitled = $clinic->entitledModules();
+            $dropped = array_values(array_diff(Clinic::normalizeModules($data["modules"]), $entitled));
+            $data["modules"] = array_values(array_intersect(Clinic::normalizeModules($data["modules"]), $entitled));
+        }
+        self::apply($clinic, $data);
+
+        $message = "Jenis & modul klinik disimpan";
+        if ($dropped) {
+            $labels = collect($dropped)->map(fn ($k) => Clinic::MODULES[$k]["label"] ?? $k)->implode(", ");
+            $message .= ". Tidak termasuk paket: {$labels}";
+        }
 
         return response()->json([
             "success" => true,
-            "message" => "Jenis & modul klinik disimpan",
+            "message" => $message,
             "data" => self::payload($clinic),
         ]);
     }
@@ -49,7 +64,11 @@ class ClinicModuleController extends Controller
             $data["modules"] = Clinic::normalizeModules($data["modules"]);
         }
         $clinic->fill($data)->save();
+        self::stopSatuSehatIfOff($clinic);
+    }
 
+    public static function stopSatuSehatIfOff(Clinic $clinic): void
+    {
         if (!$clinic->hasModule("satusehat")) {
             CurrentClinic::run($clinic, function () {
                 SatuSehatSetting::query()->where("is_enabled", true)->update(["is_enabled" => false]);
@@ -62,7 +81,11 @@ class ClinicModuleController extends Controller
         return [
             "type" => $clinic->type,
             "type_label" => $clinic->type_label,
-            "modules" => $clinic->modules ?? array_keys(Clinic::MODULES),
+            "modules" => $clinic->activeModules(),
+            "plan" => $clinic->plan,
+            "plan_label" => Clinic::PLAN_LABELS[$clinic->plan] ?? $clinic->plan,
+            "entitled_modules" => $clinic->entitledModules(),
+            "extra_modules" => $clinic->extra_modules ?? [],
             "types" => collect(Clinic::TYPES)->map(fn ($t, $key) => [
                 "key" => $key, "label" => $t["label"], "modules" => $t["modules"],
             ])->values(),

@@ -50,7 +50,7 @@ class ClinicController extends Controller
             ->selectRaw("clinic_id, count(*) c")->groupBy("clinic_id")->pluck("c", "clinic_id");
 
         $clinics->getCollection()->transform(fn(Clinic $c) => [
-            ...$c->toArray(),
+            ...self::present($c),
             "staff_count" => (int) ($staff[$c->id] ?? 0),
             "patient_count" => (int) ($patients[$c->id] ?? 0),
             "queues_last_30_days" => (int) ($visits[$c->id] ?? 0),
@@ -119,8 +119,12 @@ class ClinicController extends Controller
             ],
         );
 
+        // Modul yang dipilih di luar paket dicatat sebagai add-on
+        $clinic->grantModules($clinic->modules ?? []);
+        $clinic->save();
+
         return response()->json(
-            ["success" => true, "message" => "Klinik berhasil didaftarkan", "data" => $clinic->fresh()],
+            ["success" => true, "message" => "Klinik berhasil didaftarkan", "data" => self::present($clinic->fresh())],
             201,
         );
     }
@@ -133,7 +137,7 @@ class ClinicController extends Controller
 
         return response()->json([
             "success" => true,
-            "data" => [...$clinic->toArray(), "admins" => $admins],
+            "data" => [...self::present($clinic), "admins" => $admins],
         ]);
     }
 
@@ -151,15 +155,46 @@ class ClinicController extends Controller
         ]);
         $modules = ClinicModuleController::validated($request);
 
-        $clinic->update($validated);
-        if ($modules) {
-            ClinicModuleController::apply($clinic, $modules);
+        $oldPlanModules = Clinic::modulesForPlan($clinic->plan);
+        $clinic->fill($validated);
+        if (array_key_exists("type", $modules)) {
+            $clinic->type = $modules["type"];
         }
+
+        if (array_key_exists("modules", $modules)) {
+            // Admin platform: modul dicentang = aktif; di luar paket = add-on
+            $clinic->grantModules($modules["modules"]);
+        } elseif ($clinic->isDirty("plan")) {
+            // Ganti paket: modul baru dari paket langsung aktif, add-on yang
+            // kini sudah termasuk paket tidak perlu dicatat lagi.
+            $newPlanModules = Clinic::modulesForPlan($clinic->plan);
+            if ($clinic->modules !== null) {
+                $clinic->modules = Clinic::normalizeModules([
+                    ...$clinic->modules,
+                    ...array_diff($newPlanModules, $oldPlanModules),
+                ]);
+            }
+            $clinic->extra_modules = array_values(array_diff($clinic->extra_modules ?? [], $newPlanModules)) ?: null;
+        }
+
+        $clinic->save();
+        ClinicModuleController::stopSatuSehatIfOff($clinic);
 
         return response()->json([
             "success" => true,
             "message" => "Data klinik diperbarui",
-            "data" => $clinic->fresh(),
+            "data" => self::present($clinic->fresh()),
         ]);
+    }
+
+    /** Data klinik + modul aktif & hak modul (paket + add-on). */
+    public static function present(Clinic $clinic): array
+    {
+        return [
+            ...$clinic->toArray(),
+            "active_modules" => $clinic->activeModules(),
+            "entitled_modules" => $clinic->entitledModules(),
+            "plan_label" => Clinic::PLAN_LABELS[$clinic->plan] ?? $clinic->plan,
+        ];
     }
 }

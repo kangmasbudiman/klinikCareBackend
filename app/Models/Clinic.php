@@ -28,12 +28,24 @@ class Clinic extends Model
         self::PLAN_PRO => "Klinik Plus",
     ];
 
+    /**
+     * Modul yang termasuk tiap paket (bawaan). Admin platform bisa mengubahnya
+     * di /platform/plans (disimpan di platform_settings "plan_modules").
+     */
+    public const DEFAULT_PLAN_MODULES = [
+        self::PLAN_TRIAL => ["farmasi", "penunjang", "antrian_mandiri", "satusehat", "surat_medis", "rawat_inap", "kecantikan", "gigi", "bpjs"],
+        self::PLAN_PERINTIS => ["farmasi", "penunjang", "antrian_mandiri", "satusehat", "surat_medis", "kecantikan", "gigi", "bpjs"],
+        self::PLAN_BASIC => ["farmasi", "penunjang", "antrian_mandiri", "satusehat", "surat_medis", "kecantikan", "gigi", "bpjs"],
+        self::PLAN_PRO => ["farmasi", "penunjang", "antrian_mandiri", "satusehat", "surat_medis", "rawat_inap", "kecantikan", "gigi", "bpjs"],
+    ];
+
     public const VIA_PLATFORM = "platform";
     public const VIA_SELF_SIGNUP = "self_signup";
 
     /**
-     * Jenis klinik. Menentukan modul bawaan saat mendaftar; setelah itu
-     * modul bisa diatur bebas oleh admin klinik / admin platform.
+     * Jenis klinik. Menentukan modul bawaan saat mendaftar. Modul yang boleh
+     * dipakai dibatasi paket langganan (+ add-on dari admin platform); admin
+     * klinik hanya bisa menyalakan/mematikan modul di dalam batas itu.
      */
     public const TYPES = [
         "umum" => [
@@ -92,6 +104,7 @@ class Clinic extends Model
         "name",
         "type",
         "modules",
+        "extra_modules",
         "plan",
         "registered_via",
         "is_active",
@@ -106,6 +119,7 @@ class Clinic extends Model
         "is_active" => "boolean",
         "subscription_ends_at" => "date:Y-m-d",
         "modules" => "array",
+        "extra_modules" => "array",
     ];
 
     protected $appends = ["is_subscription_valid"];
@@ -171,10 +185,57 @@ class Clinic extends Model
         ));
     }
 
+    /** Peta paket → modul (pengaturan admin platform, jatuh ke bawaan). */
+    public static function planModules(): array
+    {
+        $saved = PlatformSetting::getValue("plan_modules", []);
+        $map = [];
+        foreach (self::PLANS as $plan) {
+            $map[$plan] = self::normalizeModules(
+                is_array($saved[$plan] ?? null) ? $saved[$plan] : self::DEFAULT_PLAN_MODULES[$plan],
+            );
+        }
+        return $map;
+    }
+
+    public static function modulesForPlan(?string $plan): array
+    {
+        return self::planModules()[$plan] ?? [];
+    }
+
+    /** Modul yang boleh dipakai: isi paket + add-on dari admin platform. */
+    public function entitledModules(): array
+    {
+        return self::normalizeModules([
+            ...self::modulesForPlan($this->plan),
+            ...($this->extra_modules ?? []),
+        ]);
+    }
+
+    /** Modul yang benar-benar aktif: pilihan klinik ∩ hak paket. */
+    public function activeModules(): array
+    {
+        $entitled = $this->entitledModules();
+        // modules null = data lama sebelum ada modul: semua yang diizinkan aktif
+        return $this->modules === null
+            ? $entitled
+            : array_values(array_intersect($entitled, $this->modules));
+    }
+
     public function hasModule(string $module): bool
     {
-        // modules null = data lama sebelum ada modul: anggap semua aktif
-        return $this->modules === null || in_array($module, $this->modules, true);
+        return in_array($module, $this->activeModules(), true);
+    }
+
+    /**
+     * Dipakai admin platform: aktifkan modul persis seperti dipilih. Modul di
+     * luar paket otomatis dicatat sebagai add-on.
+     */
+    public function grantModules(array $modules): void
+    {
+        $modules = self::normalizeModules($modules);
+        $this->modules = $modules;
+        $this->extra_modules = array_values(array_diff($modules, self::modulesForPlan($this->plan))) ?: null;
     }
 
     public function getTypeLabelAttribute(): string

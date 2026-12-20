@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\ClinicSettingController;
 use App\Http\Controllers\Api\OnboardingController;
 use App\Http\Controllers\Api\Inpatient\AdmissionController;
 use App\Http\Controllers\Api\Inpatient\InpatientRoomController;
+use App\Http\Controllers\Api\BpjsController;
 use App\Http\Controllers\Api\ClinicModuleController;
 use App\Http\Controllers\Api\ServiceController;
 use App\Http\Controllers\Api\ClinicRegistrationController;
@@ -277,6 +278,23 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
     Route::apiResource("/icd-codes", IcdCodeController::class)
         ->only(["index", "show"])
         ->middleware($STAFF);
+
+    // BPJS Kesehatan (PCare FKTP)
+    Route::middleware([$STAFF, "module:bpjs"])->get("/bpjs/peserta", [BpjsController::class, "peserta"])
+        ->middleware("throttle:60,1,bpjsPeserta");
+    Route::middleware([$ADMIN, "module:bpjs"])->prefix("bpjs")->group(function () {
+        Route::get("/settings", [BpjsController::class, "showSettings"]);
+        Route::put("/settings", [BpjsController::class, "updateSettings"]);
+        Route::post("/test", [BpjsController::class, "testConnection"])->middleware("throttle:10,1,bpjsTest");
+        Route::get("/references/{type}", [BpjsController::class, "references"])->middleware("throttle:30,1,bpjsRef");
+        Route::get("/mapping", [BpjsController::class, "mapping"]);
+        Route::put("/departments/{department}/poli", [BpjsController::class, "setDepartmentPoli"]);
+        Route::put("/doctors/{user}/code", [BpjsController::class, "setDoctorCode"]);
+        Route::get("/visits", [BpjsController::class, "visits"]);
+        Route::post("/queues/{queue}/register", [BpjsController::class, "register"])->middleware("throttle:30,1,bpjsRegister");
+        Route::post("/visits/{medicalRecord}/send", [BpjsController::class, "sendVisit"])->middleware("throttle:30,1,bpjsVisit");
+        Route::get("/logs", [BpjsController::class, "logs"]);
+    });
 
     // SATUSEHAT (Kemenkes) tahap 1: koneksi, ID IHS, Location
     Route::middleware([$ADMIN, "module:satusehat"])->prefix("satusehat")->group(function () {

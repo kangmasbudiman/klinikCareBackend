@@ -13,3 +13,5 @@ Illuminate\Support\Facades\Schedule::command("satusehat:send-pending")->everyTen
 // Antrean hari sebelumnya yang menggantung ditutup otomatis. Tiap jam,
 // karena pergantian hari berbeda per zona waktu klinik (WIB/WITA/WIT).
 Illuminate\Support\Facades\Schedule::command("queues:close-stale")->hourly()->withoutOverlapping();
+
+Illuminate\Support\Facades\Schedule::command("bpjs:send-pending")->everyTenMinutes()->withoutOverlapping();

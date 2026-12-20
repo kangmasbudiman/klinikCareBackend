@@ -75,7 +75,7 @@ class Clinic extends Model
         "rawat_inap" => ["label" => "Rawat Inap", "available" => true],
         "kecantikan" => ["label" => "Perawatan Kecantikan", "available" => false],
         "gigi" => ["label" => "Odontogram Gigi", "available" => false],
-        "bpjs" => ["label" => "BPJS (PCare)", "available" => false],
+        "bpjs" => ["label" => "Bridging BPJS (PCare)", "available" => true],
     ];
 
     /** Kode klinik: huruf/angka, dipakai pasien & kiosk (?clinic=KODE). */

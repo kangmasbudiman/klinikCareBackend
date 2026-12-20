@@ -499,6 +499,12 @@ class MedicalRecordController extends Controller
             } catch (\Throwable $e) {
                 report($e);
             }
+            // Pasien BPJS: kirim kunjungan ke PCare
+            try {
+                \App\Services\Bpjs\BpjsSync::queueVisit($medicalRecord->fresh());
+            } catch (\Throwable $e) {
+                report($e);
+            }
 
             $medicalRecord->refresh()->load([
                 "patient",

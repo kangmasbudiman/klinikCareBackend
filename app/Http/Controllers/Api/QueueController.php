@@ -313,6 +313,13 @@ class QueueController extends Controller
             "status" => "waiting",
         ]);
 
+        // Pasien BPJS: daftarkan ke PCare di latar belakang (bila integrasi aktif)
+        try {
+            \App\Services\Bpjs\BpjsSync::queueRegistration($queue);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         $queue->load(["patient", "department", "doctor", "service"]);
 
         return response()->json(
@@ -484,6 +491,12 @@ class QueueController extends Controller
             "notes" => $validated["notes"] ?? "Dibatalkan",
         ]);
 
+        try {
+            \App\Services\Bpjs\BpjsSync::queueCancellation($queue);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         $queue->load(["patient", "department", "service", "servedBy"]);
 
         return response()->json([
@@ -505,6 +518,13 @@ class QueueController extends Controller
         $queue->update([
             "patient_id" => $validated["patient_id"],
         ]);
+
+        // Pasien BPJS: daftarkan ke PCare di latar belakang (bila integrasi aktif)
+        try {
+            \App\Services\Bpjs\BpjsSync::queueRegistration($queue);
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         $queue->load(["patient", "department", "service", "servedBy"]);
 

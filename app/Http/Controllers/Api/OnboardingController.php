@@ -12,6 +12,7 @@ use App\Models\QueueSetting;
 use App\Models\SatuSehatSetting;
 use App\Models\Service;
 use App\Models\User;
+use App\Support\CurrentClinic;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -99,6 +100,14 @@ class OnboardingController extends Controller
                 "optional" => false,
             ],
         ];
+
+        // Langkah milik modul yang tidak aktif tidak ditampilkan
+        $clinic = CurrentClinic::get();
+        $moduleOf = ["medicines" => "farmasi", "satusehat" => "satusehat"];
+        $steps = array_values(array_filter(
+            $steps,
+            fn ($s) => !isset($moduleOf[$s["key"]]) || !$clinic || $clinic->hasModule($moduleOf[$s["key"]]),
+        ));
 
         $required = array_filter($steps, fn ($s) => !$s["optional"]);
 

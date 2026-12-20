@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\DepartmentController;
 use App\Http\Controllers\Api\ClinicSettingController;
 use App\Http\Controllers\Api\OnboardingController;
+use App\Http\Controllers\Api\ClinicModuleController;
 use App\Http\Controllers\Api\ServiceController;
 use App\Http\Controllers\Api\ClinicRegistrationController;
 use App\Http\Controllers\Api\IcdCodeController;
@@ -276,7 +277,7 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
         ->middleware($STAFF);
 
     // SATUSEHAT (Kemenkes) tahap 1: koneksi, ID IHS, Location
-    Route::middleware($ADMIN)->prefix("satusehat")->group(function () {
+    Route::middleware([$ADMIN, "module:satusehat"])->prefix("satusehat")->group(function () {
         Route::get("/settings", [SatuSehatController::class, "showSettings"]);
         Route::put("/settings", [SatuSehatController::class, "updateSettings"]);
         Route::post("/test", [SatuSehatController::class, "testConnection"])->middleware("throttle:10,1,testConnection");
@@ -301,6 +302,8 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
     // Clinic Settings routes (read is above, for everyone)
     Route::middleware($ADMIN)->group(function () {
         Route::get("/onboarding", [OnboardingController::class, "show"]);
+        Route::get("/clinic-modules", [ClinicModuleController::class, "show"]);
+        Route::put("/clinic-modules", [ClinicModuleController::class, "update"]);
         Route::put("/clinic-settings", [
             ClinicSettingController::class,
             "update",
@@ -452,7 +455,7 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
         ]);
     });
     // Hasil pemeriksaan penunjang (lab/radiologi) per layanan pada kunjungan
-    Route::middleware($CLINICAL)->group(function () {
+    Route::middleware([$CLINICAL, "module:penunjang"])->group(function () {
         Route::get("/medical-records/{medicalRecord}/results", [MedicalRecordResultController::class, "index"]);
         Route::put("/medical-records/{medicalRecord}/results/{service}", [MedicalRecordResultController::class, "upsert"]);
         Route::delete("/medical-records/{medicalRecord}/results/{service}", [MedicalRecordResultController::class, "destroy"]);
@@ -471,7 +474,7 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
     Route::patch("/prescriptions/{prescription}/status", [
         PrescriptionController::class,
         "updateStatus",
-    ])->middleware($PHARMACY);
+    ])->middleware([$PHARMACY, "module:farmasi"]);
     Route::apiResource("/prescriptions", PrescriptionController::class)
         ->only(["index", "show"])
         ->middleware($STAFF);
@@ -554,6 +557,16 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
             "show",
         ]);
 
+        // Kategori obat dipakai form master obat
+        Route::apiResource(
+            "/medicine-categories",
+            MedicineCategoryController::class,
+        );
+    });
+
+    // Apotek & stok (modul farmasi). Master obat di atas tetap terbuka:
+    // klinik tanpa apotek tetap butuh daftar obat untuk menulis resep.
+    Route::middleware([$PHARMACY, "module:farmasi"])->group(function () {
         // Supplier routes
         Route::get("/suppliers/stats", [SupplierController::class, "stats"]);
         Route::get("/suppliers/active", [
@@ -565,12 +578,6 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
             "toggleStatus",
         ]);
         Route::apiResource("/suppliers", SupplierController::class);
-
-        // Medicine Category routes
-        Route::apiResource(
-            "/medicine-categories",
-            MedicineCategoryController::class,
-        );
 
         // Purchase Order routes
         Route::get("/purchase-orders/stats", [
@@ -704,7 +711,7 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
     // =====================
     // MEDICAL LETTERS MODULE (read: clinical, write: doctor)
     // =====================
-    Route::middleware($CLINICAL)->group(function () {
+    Route::middleware([$CLINICAL, "module:surat_medis"])->group(function () {
         Route::get("/medical-letters/stats", [
             MedicalLetterController::class,
             "stats",
@@ -716,10 +723,10 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
     });
     Route::apiResource("/medical-letters", MedicalLetterController::class)
         ->only(["index", "show"])
-        ->middleware($CLINICAL);
+        ->middleware([$CLINICAL, "module:surat_medis"]);
     Route::apiResource("/medical-letters", MedicalLetterController::class)
         ->except(["index", "show"])
-        ->middleware($DOCTOR);
+        ->middleware([$DOCTOR, "module:surat_medis"]);
 });
 
 // Public route for clinic info (no auth required)
@@ -774,8 +781,9 @@ Route::prefix("kiosk")->middleware("clinic")->group(function () {
         DoctorScheduleController::class,
         "weeklySchedules",
     ]);
-    Route::post("/take-queue", [QueueController::class, "kioskTake"])->middleware(
+    Route::post("/take-queue", [QueueController::class, "kioskTake"])->middleware([
         "throttle:30,1,kioskTake",
-    );
-    Route::get("/queue-display", [QueueController::class, "display"]);
+        "module:antrian_mandiri",
+    ]);
+    Route::get("/queue-display", [QueueController::class, "display"])->middleware("module:antrian_mandiri");
 });

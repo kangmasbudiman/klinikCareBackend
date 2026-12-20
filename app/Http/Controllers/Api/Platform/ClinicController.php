@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Platform;
 
+use App\Http\Controllers\Api\ClinicModuleController;
 use App\Http\Controllers\Controller;
 use App\Models\Clinic;
 use App\Models\Patient;
@@ -95,14 +96,20 @@ class ClinicController extends Controller
             "contact_phone" => ["nullable", "string", "max:30"],
             "contact_email" => ["nullable", "email", "max:255"],
             "notes" => ["nullable", "string"],
+            "type" => ["nullable", Rule::in(array_keys(Clinic::TYPES))],
+            "modules" => ["nullable", "array"],
+            "modules.*" => ["string", Rule::in(array_keys(Clinic::MODULES))],
             "admin_name" => ["required", "string", "max:255"],
             "admin_email" => ["required", "email", "max:255", "unique:users,email"],
             "admin_password" => ["required", "string", "min:8"],
         ]);
 
+        $type = $validated["type"] ?? "umum";
         $clinic = $provisioner->provision(
             collect($validated)->except(["admin_name", "admin_email", "admin_password"])
                 ->put("code", strtoupper($validated["code"]))
+                ->put("type", $type)
+                ->put("modules", Clinic::normalizeModules($validated["modules"] ?? Clinic::defaultModulesFor($type)))
                 ->filter(fn($v) => $v !== null)
                 ->all(),
             [
@@ -142,8 +149,12 @@ class ClinicController extends Controller
             "contact_email" => ["nullable", "email", "max:255"],
             "notes" => ["nullable", "string"],
         ]);
+        $modules = ClinicModuleController::validated($request);
 
         $clinic->update($validated);
+        if ($modules) {
+            ClinicModuleController::apply($clinic, $modules);
+        }
 
         return response()->json([
             "success" => true,

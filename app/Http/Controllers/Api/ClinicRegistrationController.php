@@ -62,6 +62,9 @@ class ClinicRegistrationController extends Controller
             "phone" => ["required", "string", "max:30"],
             "email" => ["required", "email", "max:255", "unique:users,email"],
             "password" => ["required", "string", "min:8", "confirmed"],
+            "type" => ["nullable", "string", Rule::in(array_keys(Clinic::TYPES))],
+            "modules" => ["nullable", "array"],
+            "modules.*" => ["string", Rule::in(array_keys(Clinic::MODULES))],
         ], [
             "code.regex" => "Kode klinik 3–20 karakter, hanya huruf dan angka.",
             "code.unique" => "Kode klinik sudah dipakai, pilih kode lain.",
@@ -73,6 +76,11 @@ class ClinicRegistrationController extends Controller
             [
                 "code" => $validated["code"],
                 "name" => $validated["clinic_name"],
+                "type" => $type = $validated["type"] ?? "umum",
+                // Tanpa pilihan modul: pakai modul bawaan jenis klinik
+                "modules" => Clinic::normalizeModules(
+                    $validated["modules"] ?? Clinic::defaultModulesFor($type),
+                ),
                 "plan" => Clinic::PLAN_TRIAL,
                 "registered_via" => Clinic::VIA_SELF_SIGNUP,
                 "subscription_ends_at" => now()->addDays($trialDays)->toDateString(),
@@ -94,6 +102,8 @@ class ClinicRegistrationController extends Controller
                 "code" => $clinic->code,
                 "name" => $clinic->name,
                 "plan" => $clinic->plan,
+                "type" => $clinic->type,
+                "modules" => $clinic->modules,
                 "trial_days" => $trialDays,
                 "subscription_ends_at" => $clinic->subscription_ends_at?->toDateString(),
             ],

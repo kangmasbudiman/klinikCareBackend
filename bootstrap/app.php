@@ -31,6 +31,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             "clinic" => \App\Http\Middleware\RequireClinic::class,
+            "module" => \App\Http\Middleware\EnsureModuleEnabled::class,
             "platform" => \App\Http\Middleware\EnsurePlatformAdmin::class,
             "role" => \App\Http\Middleware\EnsureUserHasRole::class,
             "active" => \App\Http\Middleware\EnsureUserIsActive::class,

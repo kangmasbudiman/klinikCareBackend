@@ -251,6 +251,9 @@ class AuthController extends Controller
                     "code" => $user->clinic->code,
                     "name" => $user->clinic->name,
                     "plan" => $user->clinic->plan,
+                    "type" => $user->clinic->type,
+                    "type_label" => $user->clinic->type_label,
+                    "modules" => $user->clinic->modules ?? array_keys(\App\Models\Clinic::MODULES),
                     "is_active" => $user->clinic->canOperate(),
                     "subscription_ends_at" => $user->clinic->subscription_ends_at?->toDateString(),
                 ]

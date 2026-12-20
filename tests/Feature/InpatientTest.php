@@ -312,4 +312,16 @@ class InpatientTest extends TestCase
 
         $this->assertSame([3], $this->batchQty($med));
     }
+
+    public function test_admissions_can_be_filtered_by_patient_for_history(): void
+    {
+        $this->login();
+        $other = $this->makePatient("RM002");
+        $this->admit()->assertCreated();
+        $this->admit($this->kelas2->beds->first(), $other)->assertCreated();
+
+        $this->getJson("/api/inpatient/admissions?status=all&patient_id={$other->id}")->assertOk()
+            ->assertJsonCount(1, "data")
+            ->assertJsonPath("data.0.patient_id", $other->id);
+    }
 }

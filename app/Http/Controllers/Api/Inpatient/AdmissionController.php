@@ -33,6 +33,7 @@ class AdmissionController extends Controller
         $admissions = Admission::query()
             ->with(["patient", "doctor:id,name", "bed.room", "invoice:id,admission_id,invoice_number,payment_status,total_amount"])
             ->when($status !== "all", fn ($q) => $q->where("status", $status))
+            ->when($request->filled("patient_id"), fn ($q) => $q->where("patient_id", $request->integer("patient_id")))
             ->when($request->filled("search"), function ($q) use ($request) {
                 $term = "%" . $request->input("search") . "%";
                 $q->where(fn ($w) => $w->where("admission_number", "like", $term)

@@ -20,6 +20,7 @@ class InvoiceController extends Controller
         $query = Invoice::with([
             "patient",
             "medicalRecord.department",
+            "medicalRecord.doctor:id,name",
             "admission.doctor:id,name",
             "cashier",
             "items",
@@ -84,7 +85,7 @@ class InvoiceController extends Controller
      */
     public function unpaid(Request $request): JsonResponse
     {
-        $query = Invoice::with(["patient", "medicalRecord.department", "items"])
+        $query = Invoice::with(["patient", "medicalRecord.department", "medicalRecord.doctor:id,name", "items"])
             ->where("payment_status", "unpaid")
             ->orderBy("created_at", "asc");
 
@@ -257,7 +258,7 @@ class InvoiceController extends Controller
 
             DB::commit();
 
-            $invoice->load(["patient", "medicalRecord.department", "items"]);
+            $invoice->load(["patient", "medicalRecord.department", "medicalRecord.doctor:id,name", "items"]);
 
             return response()->json(
                 [
@@ -348,6 +349,7 @@ class InvoiceController extends Controller
         $invoice->load([
             "patient",
             "medicalRecord.department",
+            "medicalRecord.doctor:id,name",
             "admission.doctor:id,name",
             "cashier",
             "items",

@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\OnboardingController;
 use App\Http\Controllers\Api\Inpatient\AdmissionController;
 use App\Http\Controllers\Api\Inpatient\InpatientRoomController;
 use App\Http\Controllers\Api\BpjsController;
+use App\Http\Controllers\Api\OdontogramController;
 use App\Http\Controllers\Api\ClinicModuleController;
 use App\Http\Controllers\Api\ServiceController;
 use App\Http\Controllers\Api\ClinicRegistrationController;
@@ -280,6 +281,13 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
         ->middleware($STAFF);
 
     // BPJS Kesehatan (PCare FKTP)
+    // Odontogram (modul gigi)
+    Route::middleware([$STAFF, "module:gigi"])->get("/patients/{patient}/odontogram", [OdontogramController::class, "show"]);
+    Route::middleware([$CLINICAL, "module:gigi"])->group(function () {
+        Route::post("/medical-records/{medicalRecord}/odontogram", [OdontogramController::class, "store"]);
+        Route::delete("/odontogram-entries/{entry}", [OdontogramController::class, "destroy"]);
+    });
+
     Route::middleware([$STAFF, "module:bpjs"])->get("/bpjs/peserta", [BpjsController::class, "peserta"])
         ->middleware("throttle:60,1,bpjsPeserta");
     Route::middleware([$ADMIN, "module:bpjs"])->prefix("bpjs")->group(function () {

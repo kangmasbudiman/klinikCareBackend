@@ -74,7 +74,7 @@ class Clinic extends Model
         "surat_medis" => ["label" => "Surat Medis", "available" => true],
         "rawat_inap" => ["label" => "Rawat Inap", "available" => true],
         "kecantikan" => ["label" => "Perawatan Kecantikan", "available" => false],
-        "gigi" => ["label" => "Odontogram Gigi", "available" => false],
+        "gigi" => ["label" => "Odontogram Gigi", "available" => true],
         "bpjs" => ["label" => "Bridging BPJS (PCare)", "available" => true],
     ];
 

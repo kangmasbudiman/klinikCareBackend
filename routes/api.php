@@ -331,6 +331,7 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
     Route::middleware($ADMIN)->group(function () {
         Route::get("/onboarding", [OnboardingController::class, "show"]);
         Route::get("/clinic-modules", [ClinicModuleController::class, "show"]);
+        Route::get("/subscription", [\App\Http\Controllers\Api\SubscriptionController::class, "show"]);
         Route::put("/clinic-modules", [ClinicModuleController::class, "update"]);
         Route::put("/clinic-settings", [
             ClinicSettingController::class,
@@ -801,6 +802,7 @@ Route::prefix("platform")
 
         Route::get("/plan-modules", [\App\Http\Controllers\Api\Platform\PlanModuleController::class, "show"]);
         Route::put("/plan-modules", [\App\Http\Controllers\Api\Platform\PlanModuleController::class, "update"]);
+        Route::put("/sales-contact", [\App\Http\Controllers\Api\Platform\PlanModuleController::class, "updateContact"]);
 
         Route::get("/satusehat/overview", [PlatformSatuSehatMonitorController::class, "overview"]);
 

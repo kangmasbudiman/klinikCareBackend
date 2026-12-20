@@ -42,6 +42,29 @@ class PlanModuleController extends Controller
         ]);
     }
 
+    public function updateContact(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            "whatsapp" => ["nullable", "string", "regex:/^[0-9+\\-\\s]{8,20}$/"],
+            "email" => ["nullable", "email", "max:255"],
+        ]);
+        // Simpan nomor WA dalam format internasional tanpa simbol (62xxx)
+        $wa = preg_replace("/\\D/", "", (string) ($validated["whatsapp"] ?? ""));
+        if (str_starts_with($wa, "0")) {
+            $wa = "62" . substr($wa, 1);
+        }
+        PlatformSetting::setValue("sales_contact", [
+            "whatsapp" => $wa ?: null,
+            "email" => $validated["email"] ?? null,
+        ]);
+
+        return response()->json([
+            "success" => true,
+            "message" => "Kontak penjualan disimpan",
+            "data" => self::payload(),
+        ]);
+    }
+
     private static function payload(): array
     {
         $counts = Clinic::query()->selectRaw("plan, count(*) c")->groupBy("plan")->pluck("c", "plan");
@@ -55,6 +78,7 @@ class PlanModuleController extends Controller
             "modules" => collect(Clinic::MODULES)->map(fn ($m, $key) => ["key" => $key, ...$m])->values(),
             "matrix" => Clinic::planModules(),
             "defaults" => Clinic::DEFAULT_PLAN_MODULES,
+            "contact" => \App\Http\Controllers\Api\SubscriptionController::contact(),
         ];
     }
 }

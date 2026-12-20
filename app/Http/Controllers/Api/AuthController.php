@@ -251,6 +251,7 @@ class AuthController extends Controller
                     "code" => $user->clinic->code,
                     "name" => $user->clinic->name,
                     "plan" => $user->clinic->plan,
+                    "plan_label" => \App\Models\Clinic::PLAN_LABELS[$user->clinic->plan] ?? $user->clinic->plan,
                     "type" => $user->clinic->type,
                     "type_label" => $user->clinic->type_label,
                     "modules" => $user->clinic->activeModules(),

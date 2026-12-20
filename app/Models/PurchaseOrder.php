@@ -36,8 +36,8 @@ class PurchaseOrder extends Model
     ];
 
     protected $casts = [
-        'order_date' => 'date',
-        'expected_delivery_date' => 'date',
+        'order_date' => 'date:Y-m-d',
+        'expected_delivery_date' => 'date:Y-m-d',
         'approved_at' => 'datetime',
         'rejected_at' => 'datetime',
         'subtotal' => 'decimal:2',

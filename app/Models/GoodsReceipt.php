@@ -30,8 +30,8 @@ class GoodsReceipt extends Model
     ];
 
     protected $casts = [
-        'receipt_date' => 'date',
-        'supplier_invoice_date' => 'date',
+        'receipt_date' => 'date:Y-m-d',
+        'supplier_invoice_date' => 'date:Y-m-d',
         'total_amount' => 'decimal:2',
     ];
 

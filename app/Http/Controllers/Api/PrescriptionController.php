@@ -53,8 +53,19 @@ class PrescriptionController extends Controller
 
         $query->orderBy("created_at", "desc");
 
-        $perPage = $request->get("per_page", 20);
+        $perPage = min((int) $request->get("per_page", 20), 200);
         $prescriptions = $query->paginate($perPage);
+
+        // Jumlah per tab: Menunggu/Diproses dari semua tanggal (resep yang
+        // tertinggal dari kemarin tetap muncul), Selesai per tanggal.
+        $completedDate = $request->input("date") ?: today()->toDateString();
+        $counts = [
+            "pending" => Prescription::where("status", "pending")->count(),
+            "processed" => Prescription::where("status", "processed")->count(),
+            "completed" => Prescription::where("status", "completed")
+                ->whereDate("created_at", $completedDate)
+                ->count(),
+        ];
 
         return response()->json([
             "success" => true,
@@ -64,6 +75,7 @@ class PrescriptionController extends Controller
                 "last_page" => $prescriptions->lastPage(),
                 "per_page" => $prescriptions->perPage(),
                 "total" => $prescriptions->total(),
+                "status_counts" => $counts,
             ],
         ]);
     }

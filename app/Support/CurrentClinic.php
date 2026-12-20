@@ -34,6 +34,7 @@ final class CurrentClinic
     public static function set(?Clinic $clinic): void
     {
         self::instance()->clinic = $clinic;
+        ClinicTimezone::apply($clinic);
     }
 
     /** Jalankan $callback dalam konteks klinik tertentu, lalu kembalikan. */

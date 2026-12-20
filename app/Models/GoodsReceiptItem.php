@@ -31,7 +31,7 @@ class GoodsReceiptItem extends Model
         'quantity' => 'integer',
         'unit_price' => 'decimal:2',
         'total_price' => 'decimal:2',
-        'expiry_date' => 'date',
+        'expiry_date' => 'date:Y-m-d',
     ];
 
     protected $appends = ['is_expiring_soon', 'days_until_expiry'];

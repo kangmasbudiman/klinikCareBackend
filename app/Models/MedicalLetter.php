@@ -37,9 +37,9 @@ class MedicalLetter extends Model
     ];
 
     protected $casts = [
-        'letter_date' => 'date',
-        'sick_start_date' => 'date',
-        'sick_end_date' => 'date',
+        'letter_date' => 'date:Y-m-d',
+        'sick_start_date' => 'date:Y-m-d',
+        'sick_end_date' => 'date:Y-m-d',
     ];
 
     protected $appends = ['letter_type_label'];

@@ -4,7 +4,12 @@ namespace App\Providers;
 
 use App\Models\Queue;
 use App\Observers\QueueObserver;
+use App\Models\ClinicSetting;
+use App\Support\ClinicTimezone;
 use App\Support\CurrentClinic;
+use Illuminate\Database\Events\ConnectionEstablished;
+use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Support\Facades\Event;
 use App\Validation\ClinicPresenceVerifier;
 use Illuminate\Support\ServiceProvider;
 
@@ -32,5 +37,11 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Queue::observe(QueueObserver::class);
+
+        // Zona waktu klinik: koneksi DB baru mulai dari UTC → samakan lagi;
+        // tiap job di worker mulai tanpa klinik (CurrentClinic di-reset).
+        Event::listen(ConnectionEstablished::class, fn() => ClinicTimezone::connectionReset());
+        Event::listen(JobProcessing::class, fn() => ClinicTimezone::apply(null));
+        ClinicSetting::saved(fn(ClinicSetting $s) => ClinicTimezone::forget($s->clinic_id));
     }
 }

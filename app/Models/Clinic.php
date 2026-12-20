@@ -93,7 +93,7 @@ class Clinic extends Model
 
     protected $casts = [
         "is_active" => "boolean",
-        "subscription_ends_at" => "date",
+        "subscription_ends_at" => "date:Y-m-d",
         "modules" => "array",
     ];
 

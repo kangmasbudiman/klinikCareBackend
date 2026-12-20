@@ -51,8 +51,8 @@ class MedicalRecord extends Model
     ];
 
     protected $casts = [
-        "visit_date" => "date",
-        "follow_up_date" => "date",
+        "visit_date" => "date:Y-m-d",
+        "follow_up_date" => "date:Y-m-d",
         "completed_at" => "datetime",
         "temperature" => "decimal:1",
         "weight" => "decimal:2",

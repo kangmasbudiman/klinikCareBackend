@@ -92,8 +92,9 @@ class MedicalRecordController extends Controller
         $departmentId = $request->get("department_id");
 
         // Get queues that are in_service but don't have medical record yet
+        // Tanpa batas tanggal: pasien yang sudah dipanggil kemarin tapi belum
+        // diperiksa tetap muncul (frontend menandai tanggalnya).
         $query = Queue::with(["patient", "department"])
-            ->today()
             ->where("status", "in_service")
             ->whereDoesntHave("medicalRecord");
 
@@ -110,7 +111,6 @@ class MedicalRecordController extends Controller
             "doctor",
             "queue",
         ])
-            ->today()
             ->where("status", "in_progress");
 
         if ($departmentId) {
@@ -597,6 +597,7 @@ class MedicalRecordController extends Controller
     {
         $date = $request->get("date", now()->toDateString());
         $departmentId = $request->get("department_id");
+        $unpaidOnly = $request->boolean("unpaid_only");
 
         $query = MedicalRecord::with([
             "patient",
@@ -604,17 +605,25 @@ class MedicalRecordController extends Controller
             "doctor",
             "queue",
             "invoice",
+            // Resep ikut dimuat agar kasir tidak perlu query terpisah per tanggal
+            "prescriptions" => fn($q) => $q->where("status", "!=", "cancelled"),
+            "prescriptions.items",
         ])
-            ->whereDate("visit_date", $date)
             ->where("status", "completed")
             ->orderBy("completed_at", "desc");
+
+        // Kasir (unpaid_only): tagihan yang belum lunas dari hari mana pun
+        // tetap tampil, kecuali tanggal diminta eksplisit.
+        if (!$unpaidOnly || $request->filled("date")) {
+            $query->whereDate("visit_date", $date);
+        }
 
         if ($departmentId) {
             $query->where("department_id", $departmentId);
         }
 
         // Filter for cashier: only show those without paid invoice
-        if ($request->get("unpaid_only")) {
+        if ($unpaidOnly) {
             $query->where(function ($q) {
                 $q->whereDoesntHave("invoice")->orWhereHas("invoice", function (
                     $q2,

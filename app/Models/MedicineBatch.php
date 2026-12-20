@@ -26,7 +26,7 @@ class MedicineBatch extends Model
     ];
 
     protected $casts = [
-        'expiry_date' => 'date',
+        'expiry_date' => 'date:Y-m-d',
         'initial_qty' => 'integer',
         'current_qty' => 'integer',
         'purchase_price' => 'decimal:2',

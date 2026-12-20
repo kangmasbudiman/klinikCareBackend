@@ -3,12 +3,21 @@
 namespace App\Notifications;
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
-class PasswordResetCodeNotification extends Notification
+/**
+ * Dikirim lewat antrean: halaman "lupa password" langsung merespons walau
+ * server SMTP lambat, dan pengiriman dicoba ulang bila SMTP sedang gagal.
+ */
+class PasswordResetCodeNotification extends Notification implements ShouldQueue
 {
     use Queueable;
+
+    /** Kode berlaku 15 menit — tidak ada gunanya mencoba lebih lama dari itu. */
+    public int $tries = 3;
+    public array $backoff = [30, 120];
 
     public function __construct(
         private readonly string $code,
@@ -23,7 +32,7 @@ class PasswordResetCodeNotification extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage())
-            ->subject("Kode reset password Anda")
+            ->subject("Kode reset password Clinexa")
             ->greeting("Halo, {$notifiable->name}")
             ->line("Kami menerima permintaan untuk mengatur ulang password akun Anda.")
             ->line("Kode reset password Anda:")

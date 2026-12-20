@@ -7,6 +7,9 @@ use App\Models\Clinic;
 use App\Models\InpatientBed;
 use App\Models\InpatientRoom;
 use App\Models\Invoice;
+use App\Models\Medicine;
+use App\Models\MedicineBatch;
+use App\Models\StockMovement;
 use App\Models\Patient;
 use App\Models\User;
 use App\Support\CurrentClinic;
@@ -210,5 +213,103 @@ class InpatientTest extends TestCase
 
         $this->patchJson("/api/inpatient/beds/{$bed->id}/status", ["status" => "available"])->assertOk();
         $this->assertSame("available", $bed->fresh()->status);
+    }
+
+    // ---- Stok obat ----
+
+    private function medicineWithBatches(array $batches): Medicine
+    {
+        $this->clinic->update(["modules" => ["rawat_inap", "farmasi"]]);
+        $medicine = Medicine::create(["code" => "OBT1", "name" => "Paracetamol", "unit" => "Tablet", "selling_price" => 1000, "min_stock" => 0]);
+        foreach ($batches as $i => [$qty, $expiry]) {
+            MedicineBatch::create([
+                "medicine_id" => $medicine->id, "batch_number" => "B{$i}", "expiry_date" => $expiry,
+                "initial_qty" => $qty, "current_qty" => $qty, "status" => "available",
+            ]);
+        }
+        return $medicine;
+    }
+
+    private function chargeMedicine(int $admissionId, Medicine $medicine, int $qty)
+    {
+        return $this->postJson("/api/inpatient/admissions/{$admissionId}/charges", [
+            "item_type" => "medicine", "medicine_id" => $medicine->id, "quantity" => $qty,
+        ]);
+    }
+
+    private function batchQty(Medicine $medicine): array
+    {
+        return MedicineBatch::where("medicine_id", $medicine->id)->orderBy("batch_number")->pluck("current_qty")->all();
+    }
+
+    public function test_medicine_charge_deducts_stock_fefo(): void
+    {
+        $this->login();
+        // B0 kedaluwarsa lebih lambat, B1 lebih cepat -> B1 dipakai dulu; B2 sudah kedaluwarsa.
+        $med = $this->medicineWithBatches([
+            [10, now()->addYear()->toDateString()],
+            [4, now()->addMonths(2)->toDateString()],
+            [50, now()->subDay()->toDateString()],
+        ]);
+        $id = $this->admit()->json("data.id");
+
+        $this->chargeMedicine($id, $med, 6)->assertCreated()->assertJsonPath("data.total_price", "6000.00");
+
+        $this->assertSame([8, 0, 50], $this->batchQty($med));
+        $this->assertSame(2, StockMovement::where("reference_type", "admission_charge")->where("movement_type", "out")->count());
+        $this->assertSame(8, $med->fresh()->current_stock);
+    }
+
+    public function test_medicine_charge_rejected_when_stock_short(): void
+    {
+        $this->login();
+        $med = $this->medicineWithBatches([[3, now()->addYear()->toDateString()]]);
+        $id = $this->admit()->json("data.id");
+
+        $this->chargeMedicine($id, $med, 5)->assertUnprocessable()->assertJsonValidationErrors("quantity");
+
+        $this->assertSame([3], $this->batchQty($med));
+        $this->assertSame(0, Admission::find($id)->charges()->count());
+    }
+
+    public function test_removing_charge_returns_stock_to_same_batches(): void
+    {
+        $this->login();
+        $med = $this->medicineWithBatches([
+            [2, now()->addMonths(2)->toDateString()],
+            [10, now()->addYear()->toDateString()],
+        ]);
+        $id = $this->admit()->json("data.id");
+        $chargeId = $this->chargeMedicine($id, $med, 5)->json("data.id");
+        $this->assertSame([0, 7], $this->batchQty($med));
+
+        $this->deleteJson("/api/inpatient/admissions/{$id}/charges/{$chargeId}")->assertOk();
+
+        $this->assertSame([2, 10], $this->batchQty($med));
+        $this->assertSame(2, StockMovement::where("reason", StockMovement::REASON_RETURN_PATIENT)->count());
+    }
+
+    public function test_cancel_admission_returns_medicine_stock(): void
+    {
+        $this->login(User::ROLE_ADMIN_KLINIK);
+        $med = $this->medicineWithBatches([[10, now()->addYear()->toDateString()]]);
+        $id = $this->admit()->json("data.id");
+        $this->chargeMedicine($id, $med, 4)->assertCreated();
+
+        $this->postJson("/api/inpatient/admissions/{$id}/cancel")->assertOk();
+
+        $this->assertSame([10], $this->batchQty($med));
+    }
+
+    public function test_stock_untouched_when_pharmacy_module_off(): void
+    {
+        $this->login();
+        $med = $this->medicineWithBatches([[3, now()->addYear()->toDateString()]]);
+        $this->clinic->update(["modules" => ["rawat_inap"]]);
+        $id = $this->admit()->json("data.id");
+
+        $this->chargeMedicine($id, $med, 5)->assertCreated();
+
+        $this->assertSame([3], $this->batchQty($med));
     }
 }

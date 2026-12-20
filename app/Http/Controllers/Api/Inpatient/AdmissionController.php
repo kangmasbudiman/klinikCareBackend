@@ -9,6 +9,7 @@ use App\Models\InpatientBed;
 use App\Models\Invoice;
 use App\Models\Medicine;
 use App\Models\Service;
+use App\Services\StockService;
 use App\Models\User;
 use App\Support\CurrentClinic;
 use Illuminate\Http\JsonResponse;
@@ -23,6 +24,8 @@ use Illuminate\Validation\ValidationException;
  */
 class AdmissionController extends Controller
 {
+    private const STOCK_REF = "admission_charge";
+
     public function index(Request $request): JsonResponse
     {
         $status = $request->input("status", Admission::STATUS_ACTIVE);
@@ -170,23 +173,42 @@ class AdmissionController extends Controller
             $price ??= (float) $medicine->selling_price;
         }
 
-        $charge = $admission->charges()->create([
-            ...$data,
-            "item_name" => $name,
-            "unit_price" => $price ?? 0,
-            "total_price" => ($price ?? 0) * $data["quantity"],
-            "charged_at" => $data["charged_at"] ?? now(),
-            "user_id" => $request->user()->id,
-        ]);
+        $charge = DB::transaction(function () use ($admission, $data, $name, $price, $request) {
+            $charge = $admission->charges()->create([
+                ...$data,
+                "item_name" => $name,
+                "unit_price" => $price ?? 0,
+                "total_price" => ($price ?? 0) * $data["quantity"],
+                "charged_at" => $data["charged_at"] ?? now(),
+                "user_id" => $request->user()->id,
+            ]);
+
+            // Obat keluar dari stok farmasi (FEFO) bila modul farmasi dipakai.
+            if ($charge->item_type === "medicine" && $this->tracksStock()) {
+                StockService::dispense(
+                    Medicine::findOrFail($charge->medicine_id),
+                    (int) $charge->quantity,
+                    self::STOCK_REF,
+                    $charge->id,
+                    $request->user()->id,
+                    "Rawat inap {$admission->admission_number}",
+                );
+            }
+
+            return $charge;
+        });
 
         return response()->json(["success" => true, "message" => "Biaya ditambahkan", "data" => $charge->load("user:id,name")], 201);
     }
 
-    public function removeCharge(Admission $admission, AdmissionCharge $charge): JsonResponse
+    public function removeCharge(Request $request, Admission $admission, AdmissionCharge $charge): JsonResponse
     {
         $this->ensureActive($admission);
         abort_unless($charge->admission_id === $admission->id, 404);
-        $charge->delete();
+        DB::transaction(function () use ($admission, $charge, $request) {
+            $this->restoreStock($charge, $request->user()->id, "Batal biaya rawat inap {$admission->admission_number}");
+            $charge->delete();
+        });
 
         return response()->json(["success" => true, "message" => "Biaya dihapus"]);
     }
@@ -223,10 +245,13 @@ class AdmissionController extends Controller
     }
 
     /** Batalkan pendaftaran yang salah input (tanpa tagihan). */
-    public function cancel(Admission $admission): JsonResponse
+    public function cancel(Request $request, Admission $admission): JsonResponse
     {
         $this->ensureActive($admission);
-        DB::transaction(function () use ($admission) {
+        DB::transaction(function () use ($admission, $request) {
+            foreach ($admission->charges()->where("item_type", "medicine")->get() as $charge) {
+                $this->restoreStock($charge, $request->user()->id, "Batal rawat inap {$admission->admission_number}");
+            }
             $this->closeStay($admission, now(), InpatientBed::STATUS_AVAILABLE);
             $admission->update(["status" => Admission::STATUS_CANCELLED, "inpatient_bed_id" => null]);
         });
@@ -245,6 +270,19 @@ class AdmissionController extends Controller
             ->get();
 
         return response()->json(["success" => true, "data" => $invoices]);
+    }
+
+    /** Stok obat hanya dilacak bila klinik memakai modul farmasi. */
+    private function tracksStock(): bool
+    {
+        return (bool) CurrentClinic::get()?->hasModule("farmasi");
+    }
+
+    private function restoreStock(AdmissionCharge $charge, int $userId, string $notes): void
+    {
+        if ($charge->item_type === "medicine") {
+            StockService::restore(self::STOCK_REF, $charge->id, $userId, $notes);
+        }
     }
 
     /** exists:* yang hanya melihat data klinik ini. */

@@ -115,4 +115,22 @@ class OpenWorklistTest extends TestCase
         $this->assertCount(1, $res->json("data"));
         $this->assertSame(["pending" => 1, "processed" => 1, "completed" => 0], $res->json("meta.status_counts"));
     }
+
+    public function test_stale_queues_are_closed_but_unfinished_exams_stay_open(): void
+    {
+        $yesterday = today()->subDay()->toDateString();
+        [$waiting] = $this->visit($yesterday, "waiting", null);
+        [$called] = $this->visit($yesterday, "called", null);
+        [$done] = $this->visit($yesterday, "in_service", "completed");
+        [$open] = $this->visit($yesterday, "in_service", "in_progress");
+        [$today] = $this->visit(today()->toDateString(), "waiting", null);
+
+        $this->artisan("queues:close-stale")->assertSuccessful();
+
+        $this->assertSame("skipped", $waiting->fresh()->status);
+        $this->assertSame("skipped", $called->fresh()->status);
+        $this->assertSame("completed", $done->fresh()->status);
+        $this->assertSame("in_service", $open->fresh()->status);
+        $this->assertSame("waiting", $today->fresh()->status);
+    }
 }

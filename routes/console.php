@@ -9,3 +9,7 @@ Artisan::command('inspire', function () {
 
 // SATUSEHAT: kirim/coba ulang kunjungan yang tertunda
 Illuminate\Support\Facades\Schedule::command("satusehat:send-pending")->everyTenMinutes()->withoutOverlapping();
+
+// Antrean hari sebelumnya yang menggantung ditutup otomatis. Tiap jam,
+// karena pergantian hari berbeda per zona waktu klinik (WIB/WITA/WIT).
+Illuminate\Support\Facades\Schedule::command("queues:close-stale")->hourly()->withoutOverlapping();

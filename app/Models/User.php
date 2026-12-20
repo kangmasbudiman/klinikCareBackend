@@ -327,4 +327,10 @@ class User extends Authenticatable
     {
         return $this->role === self::ROLE_APOTEKER;
     }
+
+    /** Admin klinik / super admin: boleh mengurus langganan (juga saat habis). */
+    public function canManageSubscription(): bool
+    {
+        return in_array($this->role, [self::ROLE_SUPER_ADMIN, self::ROLE_ADMIN_KLINIK], true);
+    }
 }

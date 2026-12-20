@@ -204,7 +204,7 @@ class MultiTenancyTest extends TestCase
 
     public function test_suspended_clinic_is_blocked(): void
     {
-        $user = $this->staff();
+        $user = $this->staff(null, User::ROLE_KASIR);
         $user->forceFill(["password" => "rahasia123"])->save();
         $this->clinic->update(["subscription_ends_at" => now()->subDay()->toDateString()]);
 
@@ -213,8 +213,12 @@ class MultiTenancyTest extends TestCase
             ->assertStatus(422);
 
         Sanctum::actingAs($user);
-        $this->getJson("/api/patients")->assertForbidden()->assertJsonPath("code", "clinic_suspended");
+        $this->getJson("/api/patients")->assertForbidden()->assertJsonPath("code", "subscription_expired");
         $this->getJson("/api/auth/me")->assertOk()->assertJsonPath("data.clinic.is_active", false);
+
+        // Dinonaktifkan admin platform: kode berbeda
+        $this->clinic->update(["is_active" => false]);
+        $this->getJson("/api/patients")->assertForbidden()->assertJsonPath("code", "clinic_suspended");
     }
 
     public function test_platform_admin_manages_clinics_but_cannot_read_clinic_data(): void

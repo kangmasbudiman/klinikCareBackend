@@ -39,6 +39,17 @@ class Clinic extends Model
         self::PLAN_PRO => ["farmasi", "penunjang", "antrian_mandiri", "satusehat", "surat_medis", "rawat_inap", "kecantikan", "gigi", "bpjs"],
     ];
 
+    /**
+     * Harga paket (Rupiah) per durasi bulan. Samakan dengan
+     * frontend lib/plans.ts (landing page & halaman Langganan).
+     * Perintis hanya bisa diperpanjang oleh klinik yang sudah Perintis.
+     */
+    public const PLAN_PRICES = [
+        self::PLAN_PERINTIS => [1 => 199000],
+        self::PLAN_BASIC => [1 => 249000, 12 => 2490000],
+        self::PLAN_PRO => [1 => 499000, 12 => 4990000],
+    ];
+
     public const VIA_PLATFORM = "platform";
     public const VIA_SELF_SIGNUP = "self_signup";
 
@@ -150,6 +161,57 @@ class Clinic extends Model
             $code = $base . $i;
         }
         return $code;
+    }
+
+    /** Klinik masih diaktifkan platform, hanya masa langganannya yang lewat. */
+    public function isSubscriptionExpired(): bool
+    {
+        return $this->is_active &&
+            $this->subscription_ends_at !== null &&
+            !$this->subscription_ends_at->endOfDay()->isFuture();
+    }
+
+    /** Paket yang boleh dibeli klinik ini → [plan => [bulan => harga]]. */
+    public function purchasablePlans(): array
+    {
+        return array_filter(
+            self::PLAN_PRICES,
+            fn ($plan) => $plan !== self::PLAN_PERINTIS || $this->plan === self::PLAN_PERINTIS,
+            ARRAY_FILTER_USE_KEY,
+        );
+    }
+
+    /**
+     * Ganti paket: modul paket baru langsung aktif, add-on yang kini sudah
+     * termasuk paket tidak dicatat lagi. Belum disimpan.
+     */
+    public function changePlan(string $plan): void
+    {
+        if ($plan === $this->plan) {
+            return;
+        }
+        $old = self::modulesForPlan($this->plan);
+        $new = self::modulesForPlan($plan);
+        $this->plan = $plan;
+        if ($this->modules !== null) {
+            $this->modules = self::normalizeModules([...$this->modules, ...array_diff($new, $old)]);
+        }
+        $this->extra_modules = array_values(array_diff($this->extra_modules ?? [], $new)) ?: null;
+    }
+
+    /**
+     * Perpanjang masa langganan sekian bulan: dari tanggal berakhir bila
+     * masih berjalan (tidak ada hari yang hilang), atau dari hari ini bila
+     * sudah lewat. Mengembalikan [mulai, berakhir]. Belum disimpan.
+     */
+    public function extendSubscription(int $months): array
+    {
+        $today = now()->startOfDay();
+        $current = $this->subscription_ends_at?->copy()->startOfDay();
+        $start = $current && $current->gte($today) ? $current->copy()->addDay() : $today->copy();
+        $end = $start->copy()->addMonthsNoOverflow($months)->subDay();
+        $this->subscription_ends_at = $end->toDateString();
+        return [$start, $end];
     }
 
     /** Aktif dan langganan belum lewat (tanpa tanggal = tanpa batas). */

@@ -42,13 +42,19 @@ class AuthController extends Controller
             ]);
         }
 
-        // Klinik nonaktif / langganan habis: tolak di awal dengan pesan jelas
+        // Klinik nonaktif / langganan habis: tolak di awal dengan pesan jelas.
+        // Langganan habis: admin klinik tetap boleh masuk untuk memperpanjang.
         if ($user->clinic_id && !$user->clinic?->canOperate()) {
-            throw ValidationException::withMessages([
-                "email" => [
-                    "Layanan klinik Anda sedang tidak aktif. Hubungi pengelola klinik.",
-                ],
-            ]);
+            $expired = $user->clinic?->isSubscriptionExpired();
+            if (!($expired && $user->canManageSubscription())) {
+                throw ValidationException::withMessages([
+                    "email" => [
+                        $expired
+                            ? "Langganan klinik Anda sudah berakhir. Hubungi admin klinik untuk memperpanjang."
+                            : "Layanan klinik Anda sedang tidak aktif. Hubungi pengelola klinik.",
+                    ],
+                ]);
+            }
         }
 
         // Revoke all existing tokens for this user (optional - single device login)
@@ -256,6 +262,7 @@ class AuthController extends Controller
                     "type_label" => $user->clinic->type_label,
                     "modules" => $user->clinic->activeModules(),
                     "is_active" => $user->clinic->canOperate(),
+                    "subscription_expired" => $user->clinic->isSubscriptionExpired(),
                     "subscription_ends_at" => $user->clinic->subscription_ends_at?->toDateString(),
                 ]
                 : null,

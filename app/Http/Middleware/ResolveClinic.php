@@ -25,6 +25,13 @@ class ResolveClinic
 {
     private const ALLOWED_WHEN_SUSPENDED = ["api/auth/me", "api/auth/logout"];
 
+    /** Langganan habis: rute yang tetap terbuka untuk admin klinik. */
+    private const ALLOWED_FOR_RENEWAL = [
+        "api/subscription",
+        "api/subscription/*",
+        "api/auth/*",
+    ];
+
     public function handle(Request $request, Closure $next): Response
     {
         $user = auth("sanctum")->user();
@@ -58,15 +65,28 @@ class ResolveClinic
             !$clinic->canOperate() &&
             !$request->is(...self::ALLOWED_WHEN_SUSPENDED)
         ) {
-            return response()->json(
-                [
-                    "success" => false,
-                    "code" => "clinic_suspended",
-                    "message" =>
-                        "Layanan klinik sedang tidak aktif. Hubungi pengelola klinik.",
-                ],
-                403,
-            );
+            $expired = $clinic->isSubscriptionExpired();
+            // Langganan habis: admin tetap bisa membuka halaman Langganan
+            // (lihat paket, buat tagihan, upload bukti transfer).
+            $renewing = $expired &&
+                $user instanceof User &&
+                $user->canManageSubscription() &&
+                ($request->is(...self::ALLOWED_FOR_RENEWAL) ||
+                    // kop/nama klinik untuk tampilan (baca saja)
+                    ($request->isMethod("GET") && $request->is("api/clinic-settings")));
+
+            if (!$renewing) {
+                return response()->json(
+                    [
+                        "success" => false,
+                        "code" => $expired ? "subscription_expired" : "clinic_suspended",
+                        "message" => $expired
+                            ? "Langganan klinik sudah berakhir. Hubungi admin klinik untuk memperpanjang."
+                            : "Layanan klinik sedang tidak aktif. Hubungi pengelola klinik.",
+                    ],
+                    403,
+                );
+            }
         }
 
         $previous = CurrentClinic::get();

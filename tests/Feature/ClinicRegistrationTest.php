@@ -52,14 +52,21 @@ class ClinicRegistrationTest extends TestCase
         ])->assertOk()->assertJsonPath("data.user.clinic.code", "SEHAT");
     }
 
-    public function test_trial_expiry_blocks_login(): void
+    public function test_trial_expiry_locks_clinic_but_owner_can_renew(): void
     {
         $this->postJson("/api/clinic-registration", $this->payload())->assertCreated();
         $this->travel(15)->days();
 
+        // Pemilik (admin klinik) tetap bisa masuk, tapi hanya ke halaman Langganan
         $this->withHeaders([])->postJson("/api/auth/login", [
             "email" => "rina@sehat.test", "password" => "rahasia123",
-        ])->assertStatus(422);
+        ])->assertOk();
+
+        \Laravel\Sanctum\Sanctum::actingAs(User::withoutGlobalScopes()->where("email", "rina@sehat.test")->first());
+        $this->getJson("/api/patients")
+            ->assertForbidden()->assertJsonPath("code", "subscription_expired");
+        $this->getJson("/api/subscription")
+            ->assertOk()->assertJsonPath("data.status", "expired");
     }
 
     public function test_code_and_email_must_be_unique_and_valid(): void

@@ -332,6 +332,9 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
         Route::get("/onboarding", [OnboardingController::class, "show"]);
         Route::get("/clinic-modules", [ClinicModuleController::class, "show"]);
         Route::get("/subscription", [\App\Http\Controllers\Api\SubscriptionController::class, "show"]);
+        Route::post("/subscription/orders", [\App\Http\Controllers\Api\SubscriptionController::class, "createOrder"]);
+        Route::post("/subscription/orders/{order}/proof", [\App\Http\Controllers\Api\SubscriptionController::class, "submitProof"]);
+        Route::post("/subscription/orders/{order}/cancel", [\App\Http\Controllers\Api\SubscriptionController::class, "cancelOrder"]);
         Route::put("/clinic-modules", [ClinicModuleController::class, "update"]);
         Route::put("/clinic-settings", [
             ClinicSettingController::class,
@@ -803,6 +806,13 @@ Route::prefix("platform")
         Route::get("/plan-modules", [\App\Http\Controllers\Api\Platform\PlanModuleController::class, "show"]);
         Route::put("/plan-modules", [\App\Http\Controllers\Api\Platform\PlanModuleController::class, "update"]);
         Route::put("/sales-contact", [\App\Http\Controllers\Api\Platform\PlanModuleController::class, "updateContact"]);
+
+        // Pembayaran langganan (transfer manual)
+        Route::get("/subscription-orders", [\App\Http\Controllers\Api\Platform\SubscriptionOrderController::class, "index"]);
+        Route::get("/subscription-orders/{order}/proof", [\App\Http\Controllers\Api\Platform\SubscriptionOrderController::class, "proof"]);
+        Route::post("/subscription-orders/{order}/confirm", [\App\Http\Controllers\Api\Platform\SubscriptionOrderController::class, "confirm"]);
+        Route::post("/subscription-orders/{order}/reject", [\App\Http\Controllers\Api\Platform\SubscriptionOrderController::class, "reject"]);
+        Route::put("/payment-bank", [\App\Http\Controllers\Api\Platform\SubscriptionOrderController::class, "updateBank"]);
 
         Route::get("/satusehat/overview", [PlatformSatuSehatMonitorController::class, "overview"]);
 

@@ -155,7 +155,8 @@ class ClinicController extends Controller
         ]);
         $modules = ClinicModuleController::validated($request);
 
-        $oldPlanModules = Clinic::modulesForPlan($clinic->plan);
+        $newPlan = $validated["plan"] ?? $clinic->plan;
+        unset($validated["plan"]);
         $clinic->fill($validated);
         if (array_key_exists("type", $modules)) {
             $clinic->type = $modules["type"];
@@ -163,18 +164,10 @@ class ClinicController extends Controller
 
         if (array_key_exists("modules", $modules)) {
             // Admin platform: modul dicentang = aktif; di luar paket = add-on
+            $clinic->plan = $newPlan;
             $clinic->grantModules($modules["modules"]);
-        } elseif ($clinic->isDirty("plan")) {
-            // Ganti paket: modul baru dari paket langsung aktif, add-on yang
-            // kini sudah termasuk paket tidak perlu dicatat lagi.
-            $newPlanModules = Clinic::modulesForPlan($clinic->plan);
-            if ($clinic->modules !== null) {
-                $clinic->modules = Clinic::normalizeModules([
-                    ...$clinic->modules,
-                    ...array_diff($newPlanModules, $oldPlanModules),
-                ]);
-            }
-            $clinic->extra_modules = array_values(array_diff($clinic->extra_modules ?? [], $newPlanModules)) ?: null;
+        } else {
+            $clinic->changePlan($newPlan);
         }
 
         $clinic->save();

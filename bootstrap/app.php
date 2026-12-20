@@ -13,6 +13,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: "/up",
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // HTTPS diterminasi di gateway (Caddy) → nginx → PHP. Percayai header
+        // X-Forwarded-* agar URL yang dibuat Laravel memakai https.
+        $middleware->trustProxies(at: "*");
+
         // No stateful middleware for pure token-based API
         // Remove EnsureFrontendRequestsAreStateful to avoid CSRF requirement
 

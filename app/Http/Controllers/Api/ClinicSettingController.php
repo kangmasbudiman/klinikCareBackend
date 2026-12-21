@@ -35,6 +35,7 @@ class ClinicSettingController extends Controller
             'name' => 'required|string|max:100',
             'tagline' => 'nullable|string|max:200',
             'description' => 'nullable|string|max:1000',
+            'listed_in_app' => 'sometimes|boolean',
 
             // Contact Information
             'address' => 'nullable|string|max:500',
@@ -178,6 +179,7 @@ class ClinicSettingController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
+                'code' => \App\Support\CurrentClinic::get()?->code,
                 'name' => $setting->name,
                 'tagline' => $setting->tagline,
                 'logo' => $setting->logo ? Storage::disk('public')->url($setting->logo) : null,

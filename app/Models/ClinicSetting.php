@@ -18,6 +18,7 @@ class ClinicSetting extends Model
         "name",
         "tagline",
         "description",
+        "listed_in_app",
         "logo",
         "favicon",
 
@@ -58,6 +59,7 @@ class ClinicSetting extends Model
 
     protected $casts = [
         "operational_hours" => "array",
+        "listed_in_app" => "boolean",
         "default_queue_quota" => "integer",
         "appointment_duration" => "integer",
     ];

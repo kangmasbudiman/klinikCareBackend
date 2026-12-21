@@ -844,6 +844,10 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
 // Public route for clinic info (no auth required)
 Route::get("/clinic-info", [ClinicSettingController::class, "publicInfo"])->middleware("clinic");
 
+// Pencarian klinik untuk aplikasi pasien (publik, dibatasi)
+Route::get("/public/clinics", [\App\Http\Controllers\Api\PublicClinicController::class, "search"])
+    ->middleware("throttle:30,1");
+
 // =====================
 // PLATFORM (pemilik aplikasi): kelola klinik pelanggan & data global
 // =====================

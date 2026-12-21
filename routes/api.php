@@ -38,6 +38,8 @@ use App\Http\Controllers\Api\DoctorScheduleController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\MedicalLetterController;
 use App\Http\Controllers\Api\MeController;
+use App\Http\Controllers\Api\MeTelemedicineController;
+use App\Http\Controllers\Api\TelemedicineController;
 use App\Http\Controllers\Api\PatientAccountController;
 use App\Http\Controllers\Api\Platform\ClinicController as PlatformClinicController;
 use Illuminate\Support\Facades\Route;
@@ -146,7 +148,55 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
                 MeController::class,
                 "unregisterDevice",
             ]);
+
+            // Telemedisin (konsultasi online)
+            Route::middleware("module:telemedisin")->prefix("telemedicine")->group(function () {
+                Route::get("/doctors", [MeTelemedicineController::class, "doctors"]);
+                Route::get("/doctors/{doctor}/slots", [MeTelemedicineController::class, "slots"])->whereNumber("doctor");
+                Route::get("/payment-info", [MeTelemedicineController::class, "paymentInfo"]);
+                Route::get("/consultations", [MeTelemedicineController::class, "index"]);
+                Route::post("/consultations", [MeTelemedicineController::class, "store"])->middleware("throttle:10,1,teleBook");
+                Route::get("/consultations/{teleconsultation}", [MeTelemedicineController::class, "show"]);
+                Route::post("/consultations/{teleconsultation}/proof", [MeTelemedicineController::class, "submitProof"])->middleware("throttle:10,1,teleProof");
+                Route::post("/consultations/{teleconsultation}/cancel", [MeTelemedicineController::class, "cancel"]);
+                Route::get("/consultations/{teleconsultation}/messages", [MeTelemedicineController::class, "messages"]);
+                Route::post("/consultations/{teleconsultation}/messages", [MeTelemedicineController::class, "sendMessage"])->middleware("throttle:60,1,teleChat");
+                Route::get("/consultations/{teleconsultation}/messages/{message}/attachment", [MeTelemedicineController::class, "attachment"]);
+                Route::get("/consultations/{teleconsultation}/video", [MeTelemedicineController::class, "video"]);
+            });
         });
+
+    // =====================
+    // TELEMEDISIN (klinik)
+    // =====================
+    Route::prefix("telemedicine")->middleware("module:telemedisin")->group(function () use ($ADMIN, $DOCTOR, $CASHIER) {
+        $VIEW = "role:admin_klinik,dokter,kasir";
+        Route::middleware($VIEW)->group(function () {
+            Route::get("/consultations", [TelemedicineController::class, "index"]);
+            Route::get("/summary", [TelemedicineController::class, "summary"]);
+            Route::get("/consultations/{teleconsultation}", [TelemedicineController::class, "show"]);
+            Route::get("/consultations/{teleconsultation}/proof", [TelemedicineController::class, "proof"]);
+        });
+        Route::middleware($CASHIER)->group(function () {
+            Route::post("/consultations/{teleconsultation}/confirm-payment", [TelemedicineController::class, "confirmPayment"]);
+            Route::post("/consultations/{teleconsultation}/reject-payment", [TelemedicineController::class, "rejectPayment"]);
+        });
+        Route::middleware($DOCTOR)->group(function () {
+            Route::post("/consultations/{teleconsultation}/start", [TelemedicineController::class, "start"]);
+            Route::post("/consultations/{teleconsultation}/complete", [TelemedicineController::class, "complete"]);
+            Route::post("/consultations/{teleconsultation}/cancel", [TelemedicineController::class, "cancel"]);
+            Route::get("/consultations/{teleconsultation}/messages", [TelemedicineController::class, "messages"]);
+            Route::post("/consultations/{teleconsultation}/messages", [TelemedicineController::class, "sendMessage"])->middleware("throttle:120,1,teleChatStaff");
+            Route::get("/consultations/{teleconsultation}/messages/{message}/attachment", [TelemedicineController::class, "attachment"]);
+            Route::get("/consultations/{teleconsultation}/video", [TelemedicineController::class, "video"]);
+        });
+        Route::middleware($ADMIN)->group(function () {
+            Route::get("/settings", [TelemedicineController::class, "settings"]);
+            Route::put("/settings", [TelemedicineController::class, "updateSettings"]);
+            Route::get("/doctors", [TelemedicineController::class, "doctors"]);
+            Route::put("/doctors/{doctor}", [TelemedicineController::class, "updateDoctor"])->whereNumber("doctor");
+        });
+    });
 
     // =====================
     // USERS, ROLES, PERMISSIONS

@@ -33,10 +33,10 @@ class Clinic extends Model
      * di /platform/plans (disimpan di platform_settings "plan_modules").
      */
     public const DEFAULT_PLAN_MODULES = [
-        self::PLAN_TRIAL => ["farmasi", "penunjang", "antrian_mandiri", "satusehat", "surat_medis", "rawat_inap", "kecantikan", "gigi", "bpjs"],
-        self::PLAN_PERINTIS => ["farmasi", "penunjang", "antrian_mandiri", "satusehat", "surat_medis", "kecantikan", "gigi", "bpjs"],
-        self::PLAN_BASIC => ["farmasi", "penunjang", "antrian_mandiri", "satusehat", "surat_medis", "kecantikan", "gigi", "bpjs"],
-        self::PLAN_PRO => ["farmasi", "penunjang", "antrian_mandiri", "satusehat", "surat_medis", "rawat_inap", "kecantikan", "gigi", "bpjs"],
+        self::PLAN_TRIAL => ["farmasi", "penunjang", "antrian_mandiri", "satusehat", "surat_medis", "rawat_inap", "kecantikan", "gigi", "bpjs", "telemedisin"],
+        self::PLAN_PERINTIS => ["farmasi", "penunjang", "antrian_mandiri", "satusehat", "surat_medis", "kecantikan", "gigi", "bpjs", "telemedisin"],
+        self::PLAN_BASIC => ["farmasi", "penunjang", "antrian_mandiri", "satusehat", "surat_medis", "kecantikan", "gigi", "bpjs", "telemedisin"],
+        self::PLAN_PRO => ["farmasi", "penunjang", "antrian_mandiri", "satusehat", "surat_medis", "rawat_inap", "kecantikan", "gigi", "bpjs", "telemedisin"],
     ];
 
     /**
@@ -99,6 +99,7 @@ class Clinic extends Model
         "kecantikan" => ["label" => "Perawatan Kecantikan", "available" => false],
         "gigi" => ["label" => "Odontogram Gigi", "available" => true],
         "bpjs" => ["label" => "Bridging BPJS (PCare)", "available" => true],
+        "telemedisin" => ["label" => "Telemedisin (Chat & Video)", "available" => true],
     ];
 
     /** Kode klinik: huruf/angka, dipakai pasien & kiosk (?clinic=KODE). */

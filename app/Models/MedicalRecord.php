@@ -18,6 +18,7 @@ class MedicalRecord extends Model
     protected $fillable = [
         "record_number",
         "queue_id",
+        "visit_channel",
         "patient_id",
         "department_id",
         "doctor_id",

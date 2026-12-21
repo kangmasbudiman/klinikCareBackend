@@ -41,4 +41,11 @@ return [
         'credentials' => env('FCM_CREDENTIALS'),
     ],
 
+
+    // Ruang video telemedisin. Untuk produksi disarankan server Jitsi sendiri
+    // (meet.jit.si publik meminta moderator login sebelum rapat dimulai).
+    'jitsi' => [
+        'base_url' => env('JITSI_BASE_URL', 'https://meet.jit.si'),
+    ],
+
 ];

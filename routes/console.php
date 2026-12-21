@@ -15,3 +15,6 @@ Illuminate\Support\Facades\Schedule::command("satusehat:send-pending")->everyTen
 Illuminate\Support\Facades\Schedule::command("queues:close-stale")->hourly()->withoutOverlapping();
 
 Illuminate\Support\Facades\Schedule::command("bpjs:send-pending")->everyTenMinutes()->withoutOverlapping();
+
+// Telemedisin: konsultasi yang tidak dibayar sampai batas waktu dibuka lagi slotnya
+Illuminate\Support\Facades\Schedule::command("telemedicine:expire-unpaid")->everyFiveMinutes()->withoutOverlapping();

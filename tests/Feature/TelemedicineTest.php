@@ -280,7 +280,8 @@ class TelemedicineTest extends TestCase
         $this->postJson("/api/me/telemedicine/consultations/{$id}/messages", ["body" => "Terima kasih"])->assertStatus(422);
         $this->getJson("/api/me/telemedicine/consultations/{$id}")
             ->assertOk()
-            ->assertJsonPath("data.doctor_notes.assessment", "ISPA");
+            ->assertJsonPath("data.doctor_notes.assessment", "ISPA")
+            ->assertJsonMissingPath("data.medical_record");
         $this->getJson("/api/me/medical-history")->assertOk()->assertJsonPath("data.0.visit_channel", "telemedicine");
     }
 

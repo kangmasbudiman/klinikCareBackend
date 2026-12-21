@@ -321,8 +321,12 @@ class MeTelemedicineController extends Controller
         $c->loadMissing(["doctor:id,name", "department:id,name", "medicalRecord"]);
         $settings = TelemedicineSetting::current();
 
+        // Rekam medis & invoice lengkap tidak dikirim ke pasien (berisi kolom
+        // internal SATUSEHAT/BPJS); pasien cukup menerima doctor_notes.
+        $base = collect($c->toArray())->except(["medical_record", "invoice", "payment_confirmed_by", "cancelled_by"])->all();
+
         return [
-            ...$c->toArray(),
+            ...$base,
             "unread_count" => $c->messages()
                 ->whereNull("read_at")
                 ->where("sender_type", "!=", TeleconsultationMessage::FROM_PATIENT)

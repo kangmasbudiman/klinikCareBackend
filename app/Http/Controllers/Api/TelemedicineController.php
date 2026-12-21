@@ -99,7 +99,7 @@ class TelemedicineController extends Controller
         return response()->json([
             "success" => true,
             "data" => [
-                "by_status" => $counts,
+                "by_status" => (object) $counts->all(),
                 "awaiting_confirmation" => (int) ($counts[Teleconsultation::AWAITING_CONFIRMATION] ?? 0),
                 "today" => (clone $base)
                     ->whereDate("scheduled_at", today())

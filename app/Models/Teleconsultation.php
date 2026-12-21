@@ -245,6 +245,7 @@ class Teleconsultation extends Model
         $base = rtrim((string) config("services.jitsi.base_url", "https://meet.jit.si"), "/");
         $config = [
             "config.prejoinPageEnabled=false",
+            "config.prejoinConfig.enabled=false",
             "config.disableDeepLinking=true",
             'userInfo.displayName="' . rawurlencode($displayName) . '"',
             'config.subject="' . rawurlencode("Konsultasi " . $this->consult_number) . '"',

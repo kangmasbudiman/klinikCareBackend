@@ -118,6 +118,12 @@ class MedicalRecord extends Model
         return $this->hasMany(Prescription::class);
     }
 
+    /** Resume medis yang berlaku (sudah ditandatangani). */
+    public function resume(): HasOne
+    {
+        return $this->hasOne(MedicalResume::class)->where("status", MedicalResume::STATUS_SIGNED);
+    }
+
     public function invoice(): HasOne
     {
         return $this->hasOne(Invoice::class);

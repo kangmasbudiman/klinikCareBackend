@@ -43,6 +43,7 @@ class MeController extends Controller
             "diagnoses",
             "prescriptions.items",
             "services",
+            "resume",
         ])
             ->where("patient_id", $patient->id)
             ->where("status", "completed")

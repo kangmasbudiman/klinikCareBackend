@@ -54,6 +54,9 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    // Alamat aplikasi web (tautan di email, WhatsApp, dan QR). Produksi: sama dengan APP_URL.
+    'frontend_url' => env('FRONTEND_URL') ?: env('APP_URL', 'http://localhost'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

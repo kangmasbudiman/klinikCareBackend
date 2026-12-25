@@ -126,6 +126,9 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
                 MeController::class,
                 "medicalHistory",
             ]);
+            Route::get("/resumes", [\App\Http\Controllers\Api\MeResumeController::class, "index"]);
+            Route::post("/resumes/{resume}/link", [\App\Http\Controllers\Api\MeResumeController::class, "link"])
+                ->middleware("throttle:30,1,resumeLink");
             Route::get("/queues", [MeController::class, "queues"]);
             Route::post("/queues", [
                 MeController::class,
@@ -552,6 +555,21 @@ Route::middleware(["auth:sanctum", "active"])->group(function () use (
         ->only(["destroy"])
         ->middleware($ADMIN);
 
+    // Resume medis: disusun dari kunjungan, ditandatangani dokter, dikirim ke pasien
+    Route::middleware($CLINICAL)->group(function () {
+        Route::get("/resumes/context", [\App\Http\Controllers\Api\MedicalResumeController::class, "context"]);
+        Route::get("/resumes/{resume}/pdf", [\App\Http\Controllers\Api\MedicalResumeController::class, "pdf"]);
+        Route::post("/resumes/{resume}/share", [\App\Http\Controllers\Api\MedicalResumeController::class, "share"])
+            ->middleware("throttle:20,1,resumeShare");
+    });
+    Route::middleware($DOCTOR)->group(function () {
+        Route::post("/resumes", [\App\Http\Controllers\Api\MedicalResumeController::class, "sign"])
+            ->middleware("throttle:30,1,resumeSign");
+        Route::get("/doctor-signature", [\App\Http\Controllers\Api\DoctorSignatureController::class, "show"]);
+        Route::put("/doctor-signature", [\App\Http\Controllers\Api\DoctorSignatureController::class, "update"])
+            ->middleware("throttle:10,1,doctorSignature");
+    });
+
     // Prescription routes
     Route::patch("/prescriptions/{prescription}/status", [
         PrescriptionController::class,
@@ -847,6 +865,18 @@ Route::get("/clinic-info", [ClinicSettingController::class, "publicInfo"])->midd
 // Pencarian klinik untuk aplikasi pasien (publik, dibatasi)
 Route::get("/public/clinics", [\App\Http\Controllers\Api\PublicClinicController::class, "search"])
     ->middleware("throttle:30,1");
+
+// Resume medis untuk pasien (tautan + tanggal lahir) dan cek keaslian QR
+Route::prefix("public/resumes")->group(function () {
+    Route::post("/open", [\App\Http\Controllers\Api\PublicResumeController::class, "open"])
+        ->middleware("throttle:15,1,resumeOpen");
+    Route::get("/verify/{token}", [\App\Http\Controllers\Api\PublicResumeController::class, "verify"])
+        ->middleware("throttle:30,1,resumeVerify");
+    Route::get("/{id}/pdf", [\App\Http\Controllers\Api\PublicResumeController::class, "pdf"])
+        ->whereNumber("id")
+        ->middleware(["signed:relative", "throttle:30,1,resumePdf"])
+        ->name("public.resume.pdf");
+});
 
 // =====================
 // PLATFORM (pemilik aplikasi): kelola klinik pelanggan & data global
